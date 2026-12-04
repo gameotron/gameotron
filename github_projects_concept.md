@@ -1,28 +1,51 @@
 # Konzept: Veröffentlichung der 20 Ideation-Konzepte als Draft Issues in einem GitHub Projects Board
 
-> **Status:** Konzept (nur Dokument, keine Umsetzung)
-> **Betrifft:** neuen Agenten `projects_agent` (neue Datei `.opencode/agents/projects_agent.md`,
-> Einbindung in Phase 2 des Gameotron-Pipelines)
-> **Stand der Recherche:** 2026-12-04
+> **Status:** Spezifikation — **umgesetzt** (Agenten-Datei, Orchestrator, AGENTS.md, MCP-Setup;
+> Live-Verifikation des vollen Pfads abgeschlossen: 2026-12-04, 6 Felder × 120 Werte,
+> Selected-Draft mit Anhang)
+> **Betrifft:** den Agenten `projects_agent` (`.opencode/agents/projects_agent.md`,
+> Einbindung als letzter Schritt von Phase 2)
+> **Stand:** 2026-12-04 (Recherche + Implementierung)
 
 ---
 
 ## 1. Zielsetzung
 
-Ein **separater, neuer Agent (`projects_agent`)** soll die von `ideation_agent` erzeugte Datei
-`concepts.txt` einlesen und die darin aufgelisteten 20 Vorschläge einzeln als **Draft Issues**
-in ein **GitHub Projects (v2) Board** schreiben — vollständig über **MCP-Server**, ohne
-manuelle Zwischenschritte, ohne Kosten (**GitHub Free Plan**), und **automatisch anlegend**:
-weder Repository noch Project müssen vorhanden sein.
+Ein **separater, neuer Agent (`projects_agent`)** veröffentlicht die Ergebnisse des
+Ideation-Blocks **nach `evaluation_agent`** im **GitHub Projects (v2) Board**:
+
+1. die 20 Vorschläge aus `concepts.txt` einzeln als **Draft Issues**,
+2. die **Experten-Felder** im Format des `browsergame_expert`-Outputs
+   (`HOOK`, `TOUCH-FRIENDLINESS`, `THEME INTEGRATION` als NUMBER, `EXPERT NOTES`
+   als TEXT) auf dem Board anlegen und aus `concepts_with_review.txt` befüllen,
+   sowie die Felder **`TOTAL SCORE`** und **`RANK`** (beide NUMBER) aus der
+   Scoring-Tabelle in `selected_concept.txt` — für alle 20 Konzepte befüllt,
+3. ein abschließendes Draft Issue mit dem Inhalt von `selected_concept.txt`
+   samt **Datei-Anhängen** (alle drei Input-Dateien `selected_concept.txt`,
+   `concepts.txt`, `concepts_with_review.txt` werden ins Repo `gameotron-concepts`
+   committet und im Draft verlinkt — die GitHub-API kennt kein
+   Issue-Attachment-Upload),
+4. das Board auf den Gewinner verdichten: die **19 Verlierer-Drafts**
+   (`Konzept NN:` außer dem Gewinner) werden **archiviert**, der
+   **Gewinner-Draft wird per „Convert to issue" in ein echtes Issue** in
+   `gameotron-concepts` konvertiert (Felder bleiben erhalten); der
+   `Ausgewähltes Konzept:`-Draft bleibt Draft.
+
+Alles vollständig über **MCP-Server**, ohne manuelle Zwischenschritte, ohne Kosten
+(**GitHub Free Plan**), und **automatisch anlegend**: weder Repository noch Project
+müssen vorhanden sein.
 
 Trennung der Verantwortlichkeiten:
-- `ideation_agent` bleibt unverändert zuständig für Kreativität (20 Konzepte → `concepts.txt`).
-- `projects_agent` ist rein technisch: `concepts.txt` → GitHub Board (Draft Issues) → Report-Datei.
+- `ideation_agent`, `browsergame_expert`, `evaluation_agent` bleiben unverändert
+  (Kreativität / Review / Auswahl).
+- `projects_agent` ist rein technisch: drei Input-Dateien → GitHub Board → Report-Datei.
 - Der Publish-Vorgang ist **additiv** und blockiert die Pipeline nie.
 
-Nicht Teil dieses Konzepts (bewusst): Änderungen an `ideation_agent.md` selbst. Neu umgesetzt
-würden in einem späteren Schritt: die neue Agenten-Datei, Einbindung in `gameotron.md`,
-Einträge in `AGENTS.md` (Architektur, Datenfluss, Retry-Policy) und das MCP-Setup.
+Nicht Teil dieses Konzepts (bewusst): Änderungen an `ideation_agent.md`,
+`browsergame_expert.md` oder `evaluation_agent.md` selbst — die bleiben unverändert.
+Umgesetzt wurden: die Agenten-Datei, Einbindung in `gameotron.md`, Einträge in
+`AGENTS.md` (Architektur, Pipeline-Order, Datenfluss, Retry-Policy, Gotcha) und das
+MCP-Setup (`opencode.jsonc` + Umgebungsvariablen; siehe §9).
 
 ---
 
@@ -106,34 +129,41 @@ Paywall-Liste von Team/Enterprise). GraphQL-API-Zugriff auf Projects ist ebenfal
 ## 3. Empfohlene Architektur (Variante A — „zwei MCP-Server")
 
 ```
-ideation_agent (Phase 2, unverändert)
-        │  schreibt
-        ▼
-   concepts.txt  (20 nummerierte Konzepte)
-        │  liest
-        ▼
-┌───────────────────────────────────────────────────────┐
-│ projects_agent  (NEU, .opencode/agents/              │
-│                  projects_agent.md)                  │
-│                                                       │
-│  1. github (offizieller MCP)                          │
-│     ├─ search_repositories  → Repo vorhanden?         │
-│     └─ create_repository   → wenn nicht              │
-│  1b. gh-projects                                     │
-│     ├─ gh_project_list       → Project vorhanden?     │
-│     └─ gh_project_create     → wenn nicht             │
-│                                                       │
-│  2. gh-projects (EMBLEM-NLP MCP)                      │
-│     ├─ gh_project_item_list   → vorhandene Titel lesen│
-│     ├─ gh_project_item_create → 20× Draft Issue       │
-│     └─ gh_project_item_list   → Verifikation (Count)  │
-│                                                       │
-│  OUTPUT: projects_publish_report.txt                  │
-└───────────────────────────────────────────────────────┘
+ideation_agent ─► browsergame_expert ─► approval ─► evaluation_agent
+   │                    │                               │
+   │ concepts.txt       │ concepts_with_review.txt      │ selected_concept.txt
+   ▼                    ▼                               ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│ projects_agent  (NEU, .opencode/agents/projects_agent.md)          │
+│                                                                     │
+│  1. github (offizieller MCP)                                        │
+│     ├─ search_repositories     → Repo vorhanden?                    │
+│     ├─ create_repository      → wenn nicht                         │
+│     └─ create_or_update_file  → 3 Input-Dateien als Anhänge │
+│  1b. gh-projects                                                  │
+│     ├─ gh_project_list         → Project vorhanden?                 │
+│     └─ gh_project_create       → wenn nicht                        │
+│                                                                     │
+│  2. gh-projects (EMBLEM-NLP MCP)                                    │
+│     ├─ gh_project_field_list/create → 6 Board-Felder (idempotent) │
+│     ├─ gh_project_item_list         → vorhandene Titel lesen        │
+│     ├─ gh_project_item_create       → 20× Draft Issue               │
+│     ├─ gh_project_item_edit         → 120× Feldwert befüllen        │
+│     ├─ gh_project_item_create       → 1× „Ausgewähltes Konzept:"    │
+│     ├─ gh_project_item_archive      → 19× Verlierer-Drafts archiv.  │
+│     ├─ gh_project_draft_convert     → Gewinner-Draft → echtes Issue │
+│     └─ gh_project_item_list         → Verifikation                  │
+│                                                                     │
+│  OUTPUT: projects_publish_report.txt                                │
+└─────────────────────────────────────────────────────────────────────┘
         │
         ▼
-GitHub Free Account:  Repo (optional) + Projects-Board
-                      └─ 20 Draft Issues „Konzept 01 … 20"
+GitHub Free Account:  Repo + Projects-Board
+  ├─ 20 Draft Issues „Konzept 01 … 20" mit Feldern
+  │   HOOK/TOUCH/THEME/NOTES + TOTAL SCORE/RANK
+  │   → davon 19 archiviert, Gewinner als ECHTES Issue in gameotron-concepts
+  └─ 1 Draft Issue „Ausgewähltes Konzept:" + 3 Anhänge
+     (selected_concept.txt, concepts.txt, concepts_with_review.txt)
 ```
 
 ### Zuordnung Operation → MCP-Tool
@@ -147,7 +177,14 @@ GitHub Free Account:  Repo (optional) + Projects-Board
 | 5 | Vorhandene Items lesen (Idempotenz) | `gh-projects` | `gh_project_item_list` (`owner`, `number`) |
 | 6 | **Draft Issue anlegen** | `gh-projects` | `gh_project_item_create` (`owner`, `number`, `title`, `body`) |
 | 7 | Draft Issue nachträglich korrigieren | `gh-projects` | `gh_project_draft_edit` (`itemId`, `title`, `body`) |
-| 8 | Verifikation | `gh-projects` | `gh_project_item_list` → 20 Treffer mit Präfix |
+| 8 | Board-Felder auslesen (Idempotenz) | `gh-projects` | `gh_project_field_list` (`owner`, `number`) |
+| 9 | Board-Felder anlegen (fehlende) | `gh-projects` | `gh_project_field_create` (`owner`, `number`, `name`, `dataType`) — `HOOK`/`TOUCH-FRIENDLINESS`/`THEME INTEGRATION` = NUMBER, `EXPERT NOTES` = TEXT (Quelle: `concepts_with_review.txt`) sowie `TOTAL SCORE`/`RANK` = NUMBER (Quelle: Scoring-Tabelle in `selected_concept.txt`) |
+| 10 | **Feldwert befüllen** (20 × 6 = 120) | `gh-projects` | `gh_project_item_edit` (`projectId`, `itemId`, `fieldId`, `valueType`, `value`) |
+| 11 | **Anhänge: 3 Input-Dateien ins Repo** | `github` | `create_or_update_file` (`owner`, `repo`, `path`, `content`, `branch`, `message`) ×3 — `selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`; idempotent über `get_file_contents` (vorhanden → überspringen bzw. `sha` für Update) |
+| 12 | **Selected-Concept-Draft** anlegen | `gh-projects` | `gh_project_item_create` (`owner`, `number`, title `Ausgewähltes Konzept: …`, Body = Dateiinhalt + 3 Anhangslinks) |
+| 13 | **Verlierer-Drafts archivieren** (19×) | `gh-projects` | `gh_project_item_archive` (`owner`, `number`, `itemId`) — alle `Konzept NN:` außer dem Gewinner; idempotent über `isArchived`; nie `gh_project_item_delete` |
+| 14 | **Gewinner-Draft → echtes Issue** | `gh-projects` | `gh_project_draft_convert` (`itemId`, `repoOwner`, `repo: gameotron-concepts`) — Item behält seine Projekt-ID, Felder bleiben erhalten; idempotent über `content.__typename` |
+| 15 | Verifikation | `gh-projects` | `gh_project_item_list` → 19× `Konzept ` archiviert + Gewinner als `Issue` + 1× `Ausgewähltes Konzept:` als Draft, Felder-Spotcheck am Gewinner |
 
 > **Praxis-Abweichung von der Originalplanung:** Geplant war `projects_list`/`projects_write`
 > des offiziellen Servers für Schritte 3–4. Der live verbundene Remote-Server expose das
@@ -220,10 +257,10 @@ Entsprechende `opencode.jsonc`-Konfiguration:
 }
 ```
 
-**Hinweis zu AGENTS.md:** Dort steht „No `opencode.json`" (Agenten werden manuell per Name
-aufgerufen). MCP-Server erfordern aber eine OpenCode-Konfiguration — die Ergänzung von
-`opencode.json(c)` (bzw. Global-Config) ist daher ein Teil des späteren Umsetzungsschritts
-und betrifft keine Agenten-`.md`-Dateien.
+**Hinweis zu AGENTS.md:** Dort steht „No `opencode.json` für Agenten" (Agenten werden manuell
+per Name aufgerufen). MCP-Server erfordern aber eine OpenCode-Konfiguration — deshalb existiert
+`opencode.jsonc` im Repo-Root **ausschließlich** zur Registrierung der beiden MCP-Server
+(Umgesetzt, s. §4.1/§9; enthält nur `{env:…}`-Platzhalter, keine Secrets).
 
 ### 4.3 Verifikation nach Setup
 
@@ -231,7 +268,7 @@ und betrifft keine Agenten-`.md`-Dateien.
 opencode mcp list        # beide Server: "connected"
 ```
 
-Im späteren Testlauf: erster Tool-Aufruf (`projects_list` mit leerem Ergebnis ist OK)
+Im späteren Testlauf: erster Tool-Aufruf (`gh_project_list` mit leerem Ergebnis ist OK)
 bestätigt Auth + Scopes.
 
 ---
@@ -240,64 +277,73 @@ bestätigt Auth + Scopes.
 
 ### 5.1 Agenten-Datei (Entwurf, Stil wie bestehende Agent-Files)
 
-Neue Datei: **`.opencode/agents/projects_agent.md`** — angelegt im Umsetzungsschritt,
-nicht in diesem Konzept-Schritt. Entwurf in Anlehnung an die vorhandene Agentenstruktur:
+Datei: **`.opencode/agents/projects_agent.md`** (vollständige Spezifikation liegt dort;
+Kernpunkte):
 
 ```markdown
 # Projects Agent
 
 ## Role
-Publish the game concepts from concepts.txt as individual draft issues
-in a GitHub Projects board (creating repo/project automatically if missing).
+Publish the run's results to a GitHub Projects board AFTER evaluation:
+one draft issue per concept, the expert-score fields filled from
+concepts_with_review.txt, and a final selected-concept draft with
+selected_concept.txt attached. Additive, never aborts the pipeline.
+
+## Position in pipeline
+Phase 2, last step — after evaluation_agent
+(ideation → browsergame_expert → approval → evaluation → projects_agent)
 
 ## Input
-- concepts file: concepts.txt (20 numbered concepts, produced by ideation_agent)
+- concepts.txt, concepts_with_review.txt, selected_concept.txt
 - env: GITHUB_PAT (scopes: repo, project), GITHUB_OWNER
 
-## Process
-1. Read concepts.txt and parse the 20 numbered concepts
-2. Ensure repository exists (search → create if missing)
-3. Ensure project exists (list_projects → create_project if missing)
-4. List existing project items; skip concepts already published (title prefix "Konzept NN:")
-5. Create one draft issue per concept (title + full body)
-6. Verify: 20 items with prefix present; warn if fewer
-7. Write publish report
+## Board fields (6 total)
+- HOOK (NUMBER), TOUCH-FRIENDLINESS (NUMBER), THEME INTEGRATION (NUMBER),
+  EXPERT NOTES (TEXT) — Quelle: concepts_with_review.txt
+- TOTAL SCORE (NUMBER), RANK (NUMBER) — Quelle: Scoring-Tabelle in selected_concept.txt
 
 ## Output
-- projects_publish_report.txt (repo URL, project URL, created/skipped counts, errors)
+- projects_publish_report.txt
 
 ## Failure policy
-Publishing is additive and never aborts the pipeline: on MCP/auth failure
-log a warning, write a partial report, and return normally.
+Additive and never blocking: on MCP/auth failure log a warning, write a
+partial report, return normally. Missing input files = fail fast (sequencing
+error — evaluation must run first).
 ```
 
 ### 5.2 Pipeline-Position
 
-Neuer Schritt in **Phase 2 (Ideation)** des Orchestrators, **direkt nach `ideation_agent`**:
+Neuer **letzter** Schritt in **Phase 2 (Ideation)** des Orchestrators,
+**direkt nach `evaluation_agent`**:
 
 ```
 Phase 2: Ideation
-- Use ideation_agent to generate 20 distinct game concepts …   → concepts.txt
-- Use projects_agent to publish concepts.txt as draft issues   → projects_publish_report.txt   (NEU)
-- Have browsergame_expert review the concepts …
+- Use ideation_agent to generate 20 distinct game concepts …      → concepts.txt
+- Have browsergame_expert review the concepts …                  → concepts_with_review.txt
 - Get user approval …
-- Use evaluation_agent to rank concepts …
+- Use evaluation_agent to rank concepts …                        → selected_concept.txt
+- Use projects_agent to publish drafts, fill expert fields,
+  add selected-concept draft                                    → projects_publish_report.txt   (NEU)
 ```
 
-Begründung: `projects_agent` braucht nur `concepts.txt` (unabhängig von Review/Evaluation),
-kann also direkt danach laufen. Er ersetzt keinen bestehenden Schritt und fügt keinen
-Approval-Gate ein — Publish ist rein additiv. (Alternative: erst nach Approval-Gate, s. §8/5.)
+Begründung: `projects_agent` braucht zwingend `selected_concept.txt`
+(Selected-Concept-Draft) und `concepts_with_review.txt` (Feld-Befüllung) — er kann
+also erst **nach** Evaluation laufen. Er ersetzt keinen bestehenden Schritt und
+fügt keinen Approval-Gate ein — Publish ist rein additiv.
 
 ### 5.3 Datenfluss-Eintrag (Ergänzung für AGENTS.md)
 
 | Agent | Produces | Consumes |
 |-------|----------|----------|
-| `projects_agent` | `projects_publish_report.txt` | `concepts.txt` |
+| `projects_agent` | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
 
 ### 5.4 Pseudosequenz (im Agenten)
 
 ```
-INPUT:  concepts.txt  (20 nummerierte Konzepte, Titel + Body)
+INPUT:  concepts.txt            (20 nummerierte Konzepte)
+        concepts_with_review.txt (20 × HOOK/TOUCH/THEME/NOTES im Expert-Format)
+        selected_concept.txt     (Gewinner-Konzept)
+        → fehlende/leere Datei = FAIL FAST (Evaluation muss vorher laufen)
 CONFIG: OWNER, REPO_NAME = "gameotron-concepts",
         PROJECT_TITLE   = "Gameotron Konzepte <YYYY-MM-DD>"
         (Owner = $env:GITHUB_OWNER, sonst Account aus PAT)
@@ -315,24 +361,77 @@ PHASE 2 — Project (idempotent)
       p = gh-projects.gh_project_create(owner: OWNER, title: PROJECT_TITLE)
   projectNumber = p.number
 
-PHASE 3 — 20 Draft Issues (idempotent)
-  existing = gh-projects.gh_project_item_list(owner: OWNER, number: projectNumber)
+PHASE 3 — Board-Felder anlegen (6, idempotent, namebasiert)
+  fields = gh-projects.gh_project_field_list(owner, projectNumber)
+  for spec in [HOOK:NUMBER, TOUCH-FRIENDLINESS:NUMBER,
+               THEME INTEGRATION:NUMBER, EXPERT NOTES:TEXT,
+               TOTAL SCORE:NUMBER, RANK:NUMBER]:
+      if spec.name not in fields:            # nie anlegen, was existiert
+          gh-projects.gh_project_field_create(owner, projectNumber,
+                                              name: spec.name, dataType: spec.type)
+  fieldId["HOOK"] etc. frisch aus field_list auflösen   # nie hardcoden
+
+PHASE 4 — 20 Draft Issues (idempotent)
+  existing = gh-projects.gh_project_item_list(owner, number: projectNumber)
   for each concept c in 1..20:
       title = "Konzept {NN}: {erste Zeile des Hooks}"
-      if title in existing.titles:  continue      # Duplikat-Schutz
-      gh-projects.gh_project_item_create(
-          owner: OWNER, number: projectNumber,
-          title, body: full_text(c))              # Body = komplettes Konzept
+      if title in existing.titles:  reuse item (kein Duplikat)
+      else: gh-projects.gh_project_item_create(owner, number, title, body)
+      itemId[NN] = item.id
 
-PHASE 4 — Verifikation
+PHASE 5 — Felder befüllen (120 Werte = 20 × 6)
+  scores = parse(concepts_with_review.txt)   # CONCEPT #N → (hook, touch, theme, notes)
+  table  = parse(selected_concept.txt)       # SCORING-Tabelle → (total, rank) pro #N
+  for NN in 1..20:
+      gh-projects.gh_project_item_edit(projectId: PVT_…, itemId: itemId[NN],
+          fieldId: fieldId["HOOK"], valueType: "number", value: str(scores[NN].hook))
+      … analog TOUCH-FRIENDLINESS, THEME INTEGRATION …
+      gh-projects.gh_project_item_edit(…, fieldId: fieldId["EXPERT NOTES"],
+          valueType: "text", value: scores[NN].notes)
+      gh-projects.gh_project_item_edit(…, fieldId: fieldId["TOTAL SCORE"],
+          valueType: "number", value: table[NN].total)   # z. B. "4.75"
+      gh-projects.gh_project_item_edit(…, fieldId: fieldId["RANK"],
+          valueType: "number", value: str(table[NN].rank))
+
+PHASE 6 — Archive input files + Selected Concept (Anhänge + Draft)
+  for f in ["selected_concept.txt", "concepts.txt", "concepts_with_review.txt"]:
+      if not exists(f on branch main):          # get_file_contents → sonst skip
+          github.create_or_update_file(owner, repo: REPO_NAME,
+              path: f, content: file_text(f), branch: "main",
+              message: "Add <label> (run <RUN_ID>)")
+  if not existing title startsWith "Ausgewähltes Konzept:":
+      gh-projects.gh_project_item_create(owner, number,
+          title: "Ausgewähltes Konzept: <Titel>",
+          body: file_text + 3 Anhangslinks(blob-URLs) + Footer "Status: Selected")
+  else if body ohne Anhangslinks:
+      gh-projects.gh_project_draft_edit(itemId, body: …)   # nachrüsten
+
+PHASE 6b — Board auf den Gewinner verdichten (nach evaluation_agent)
+  winner = parse(selected_concept.txt)          # "WINNING CONCEPT: #N" → NN
+  for item in gh-projects.gh_project_item_list(owner, number):
+      m = title match "Konzept (\d+):"
+      if m and int(m[1]) != winner and not item.isArchived:
+          gh-projects.gh_project_item_archive(owner, number, itemId: item.id)
+      # Gewinner-Draft → echtes Issue in gameotron-concepts
+      if m and int(m[1]) == winner and content.__typename == "DraftIssue":
+          gh-projects.gh_project_draft_convert(itemId: item.id,
+              repoOwner: OWNER, repo: "gameotron-concepts")
+  # „Ausgewähltes Konzept:"-Draft bleibt Draft (Report + Anhänge)
+
+PHASE 7 — Verifikation
   final = gh-projects.gh_project_item_list(...)
-  count(items with prefix "Konzept ") == 20
+  count(unarchived items with prefix "Konzept ") == 1 (nur der Gewinner)
+  count(archived items with prefix "Konzept ") == 19
+  winner content.__typename == "Issue"          # Konvertierung erfolgreich
+  count(items with prefix "Ausgewähltes Konzept:") == 1 (Draft)
+  Spotcheck: Feldwerte (inkl. TOTAL SCORE/RANK) am Gewinner gegen die Quelldateien
   else: WARN in Log, nicht abbrechen (Partial-Success)
 
-PHASE 5 — Report + Logging (AGENTS.md-Konvention)
+PHASE 8 — Report + Logging (AGENTS.md-Konvention)
   schreibe projects_publish_report.txt:
-    repo=<url>  project=<url>  created=<n>  skipped=<n>  failed=<n>
-  ins Run-Log: "[HHmmss] projects_agent: repo=<url> project=<url> drafts=20/20"
+    repo=<url>  project=<url>  drafts=<n>/20  fields=<n>/120  selected=<url>
+    archived=19/19  converted=1/1
+  ins Run-Log: "[HHmmss] projects_agent: repo=<…> project=<…> drafts=20/20 fields=120/120 selected=<url> archived=19/19 converted=1/1"
 ```
 
 **Titel-/Body-Format der Draft Issues:**
@@ -345,8 +444,28 @@ Body:
   Quelle: ideation_agent · Run: YYYYMMDD_HHMMSS · Status: Draft
 ```
 
-Das `Konzept NN:`-Präfix ist die **Idempotenz-Marke**: Wiederholte Läufe erkennen vorhandene
-Items über Titelvergleich und legen nur Fehlendes nach.
+**Selected-Concept-Draft:**
+
+```
+Titel: Ausgewähltes Konzept: <Titelzeile aus selected_concept.txt>
+Body:
+  <voller Inhalt von selected_concept.txt>
+  ---
+  Anhänge (im Repo gameotron-concepts, committet von projects_agent):
+  - selected_concept.txt  (diese Datei)
+    https://github.com/<OWNER>/gameotron-concepts/blob/main/selected_concept.txt
+  - concepts.txt (20 Ideation-Konzepte)
+    https://github.com/<OWNER>/gameotron-concepts/blob/main/concepts.txt
+  - concepts_with_review.txt (Experten-Scores)
+    https://github.com/<OWNER>/gameotron-concepts/blob/main/concepts_with_review.txt
+  ---
+  Quelle: evaluation_agent · Run: YYYYMMDD_HHMMSS · Status: Selected
+```
+
+Idempotenz-Marken: `Konzept NN:`-Präfix (20 Drafts) und `Ausgewähltes Konzept:`-Präfix
+(1 Draft); Feldbefüllung ist wertidempotent (gleicher Wert erneut = No-Op);
+Repo-Artefakte pfadidempotent (`get_file_contents` vor dem Commit — vorhanden →
+überspringen bzw. `sha` für Update).
 
 ---
 
@@ -355,13 +474,14 @@ Items über Titelvergleich und legen nur Fehlendes nach.
 | Situation | Verhalten |
 |-----------|-----------|
 | Repo existiert bereits | `search_repositories`-Treffer → überspringen (kein Fehler) |
-| Project existiert bereits | `projects_list`-Treffer → wiederverwenden |
-| Draft Issue existiert bereits | Titel in `gh_project_item_list` → überspringen |
+| Project existiert bereits | `gh_project_list`-Treffer → wiederverwenden |
+| Draft Issue existiert bereits | Titel in `gh_project_item_list` → Item wiederverwenden (kein Duplikat) |
+| Expert-Feld existiert bereits | `gh_project_field_list`-Treffer → befüllen statt anlegen |
 | Rate limit / 429 | Wartezeit aus Response, max. 3 Versuche (pro Zeile der AGENTS.md-Retry-Policy angelehnt) |
-| `gh-projects`-Server nicht erreichbar | Publish abbrechen, `concepts.txt` bleibt unangetastet gültig (Publish ist **additiv**, nie blockierend) — Log-Warnung, Pipeline läuft weiter zu `browsergame_expert` |
-| Teilfehler (z. B. 17/20 geschrieben) | Nächster Lauf füllt die restlichen 3 nach (durch Titel-Deduplizierung automatisch) |
+| `gh-projects`-Server nicht erreichbar | Publish abbrechen, die drei Input-Dateien bleiben unangetastet gültig (Publish ist **additiv**, nie blockierend) — Log-Warnung, Pipeline-Run ist trotzdem erfolgreich |
+| Teilfehler (z. B. 17/20 geschrieben) | Nächster Lauf füllt die restlichen 3 nach (durch Titel-Deduplizierung automatisch); Felder wertidempotent nachgezogen |
 | PAT ohne `project`-Scope | Klare Fehlermeldung „401/403 + Scope-Hinweis" — Anweisung: PAT mit `repo`,`project` neu erzeugen |
-| `concepts.txt` fehlt/leer | Agent meldet Fehler und beendet sich ohne GitHub-Operationen (Pipeline-Abbruch erst bei Wiederholung, s. Retry-Policy) |
+| `concepts.txt` / `concepts_with_review.txt` / `selected_concept.txt` fehlt/leer | **FAIL FAST** ohne GitHub-Operationen — Sequencing-Fehler: `evaluation_agent` (bzw. Vorläufer) muss vorher laufen; Retry erst nach Korrektur |
 
 **Vorgeschlagene Zeile für die AGENTS.md-Retry-Policy-Tabelle:**
 
@@ -379,7 +499,8 @@ Ideation-Ergebnis nie. Ein Fehlschlag kostet den Publish, nicht die Pipeline.
 | Feature / Operation | Verwendet | Free verfügbar? | Beleg |
 |---|---|---|---|
 | Private/public Repositories (unbegrenzt) | `create_repository` | ✅ | GitHub-Plan-Doku: „unlimited … repositories" |
-| Projects v2 Boards (personal & org) | `projects_write.create_project` | ✅ | Projects sind in keinem Paid-Only-Feature gelistet |
+| Projects v2 Boards (personal & org) | `gh_project_create` | ✅ | Projects sind in keinem Paid-Only-Feature gelistet |
+| Custom Fields (NUMBER/TEXT) auf Projects | `gh_project_field_create` / `gh_project_item_edit` | ✅ | kein Paywall-Hinweis in der Plan-Doku |
 | **Draft Issues** | `gh_project_item_create` → `addProjectV2DraftIssue` | ✅ | API-Mutation, kein Plan-Gate |
 | Custom Fields / Views (Standard-Status) | mitgeliefert | ✅ | kein Paywall-Hinweis in der Plan-Doku |
 | GraphQL-API (Projects) | beide MCP-Server | ✅ | öffentliche API, kein Plan-Gate |
@@ -403,30 +524,37 @@ Ideation-Ergebnis nie. Ein Fehlschlag kostet den Publish, nicht die Pipeline.
 4. **Idempotenz-Marke = Titelpräfix:** Wenn jemand Titel im Board manuell ändert, erkennt der
    Wiederholungslauf das Item nicht und legt ein Duplikat an. Ggf. durch `gh_project_draft_edit`
    oder strengere Markierung (z. B. Run-ID im Body) absichern.
-5. **Pipeline-Position des Agenten:** Vorgeschlagen: Phase 2, direkt nach `ideation_agent`
-   (alle 20 Konzepte veröffentlichen, unabhängig von Review/Evaluation). Alternative: erst
-   nach dem Approval-Gate — dann mit denselben 20 Rohkonzepten, aber verzögert; oder nur die
-   ausgewählten Top-Konzepte (widerspricht aber der Anforderung „alle 20 aus concepts.txt").
-   Bewusste Entscheidung für den Umsetzungsschritt.
-6. **Owner-Ermittlung:** `create_project` braucht `owner` + `owner_type`. Empfehlung:
-   explizite Env-Variable `GITHUB_OWNER`, nicht raten.
+5. **Pipeline-Position des Agenten:** Entschieden und umgesetzt: Phase 2 als **letzter**
+   Schritt **nach `evaluation_agent`** — `projects_agent` braucht `selected_concept.txt`
+   (Selected-Draft) und `concepts_with_review.txt` (Feld-Befüllung). Die frühere Variante
+   (direkt nach `ideation_agent`, ohne Felder) ist obsolet.
+6. **Owner-Ermittlung:** `gh_project_create` braucht `owner`. Umgesetzt über die
+   Env-Variable `GITHUB_OWNER` (nicht raten).
+7. **Kein Issue-Attachment-API:** `selected_concept.txt` wird als Datei in
+   `gameotron-concepts` committet und im Draft-Body verlinkt — GitHub bietet keinen
+   Attachment-Upload über die API. Akzeptierter Kompromiss.
+8. **Board von heute (ohne Felder):** ~~Board #11 enthält die 20 Drafts des getrimmten
+   Testlaufs ohne Expert-Felder und ohne Selected-Draft~~ — **erledigt:** der Live-Pfad
+   lief am 2026-12-04 nach (6 Felder × 20 Items = 120 Werte, Selected-Draft mit Anhang),
+   Board #11 ist vollständig befüllt.
 
 ---
 
-## 9. Umsetzungsumfang späterer Schritt (Referenz)
+## 9. Umsetzungsstand (Referenz)
 
-Wenn dieses Konzept umgesetzt wird, wären das ungefähr:
+| # | Schritt | Status |
+|---|---|---|
+| 1 | **Agenten-Datei** `.opencode/agents/projects_agent.md` (Spezifikation §5.1) | ✅ umgesetzt |
+| 2 | **`gameotron.md`:** Phase 2, `projects_agent` als letzten Schritt nach `evaluation_agent` | ✅ umgesetzt |
+| 3 | **`AGENTS.md`:** Architektur-Baum, Pipeline-Order, Datenfluss (`concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt`), Retry-Policy, Gotcha | ✅ umgesetzt |
+| 4 | **MCP-Setup:** `opencode.jsonc` mit `github` + `gh-projects`, Env `GITHUB_PAT` / `GITHUB_OWNER` gesetzt, beide Server live verbunden | ✅ umgesetzt |
+| 5 | **Grund-Testlauf (getrimmt):** Repo + Board #11 + 20 Draft Issues erzeugt und verifiziert (ohne Felder — der Lauf lief vor dieser Spezifikationsänderung) | ✅ umgesetzt |
+| 6 | **Vollständiger Live-Test:** 6 Felder angelegt + 120 Werte befüllt (80 Expert-Scores aus `concepts_with_review.txt` + 40 `TOTAL SCORE`/`RANK` aus `selected_concept.txt`) + Selected-Draft mit Anhang — 2026-12-04 live ausgeführt und verifiziert (Spot-Checks OK) | ✅ umgesetzt |
+| 6b | **Artefakte im Repo:** alle drei Input-Dateien (`selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`) nach `gameotron-concepts` committet (byte-identisch verifiziert) und im Selected-Draft verlinkt | ✅ umgesetzt |
+| 6c | **Board verdichten:** 19 Verlierer-Drafts archivieren + Gewinner-Draft per `gh_project_draft_convert` zum Issue konvertieren (Spec + Live) | ✅ umgesetzt |
+| 7 | `ideation_agent.md`, `browsergame_expert.md`, `evaluation_agent.md` bleiben **unverändert** (Kreativ-/Review-/Auswahl-Aufgaben vs. Publish-Aufgabe getrennt) | ✅ |
 
-1. **Neue Agenten-Datei** `.opencode/agents/projects_agent.md` anlegen (Entwurf §5.1)
-2. **`gameotron.md`:** Phase 2 um den Aufruf von `projects_agent` ergänzen (§5.2)
-3. **`AGENTS.md`:**
-   - Architektur-Baum um `projects_agent.md` ergänzen
-   - Datenfluss-Tabelle: `projects_agent | projects_publish_report.txt | concepts.txt` (§5.3)
-   - Retry-Policy-Tabelle: Zeile für `projects_agent` (§6)
-4. **MCP-Setup:** `opencode mcp add` für beide Server (§4.2) + `opencode.jsonc`
-   (oder Global-Config), Env-Variablen `GITHUB_PAT` / `GITHUB_OWNER` (§4.1)
-5. **Testlauf:** `ideation_agent` → `projects_agent` mit echten 20 Konzepten,
-   Verifikation §5.4/Phase 4 + Report-Datei
-6. `ideation_agent.md` bleibt **unverändert** (Kreativ-Aufgabe vs. Publish-Aufgabe getrennt)
-
-**In diesem Schritt wurde nichts davon umgesetzt — es existiert ausschließlich dieses Dokument.**
+**Bereits umgesetzt über dieses Dokument hinaus:** Commit `ce3a1c1`
+(Grundvariante) — die in dieser Revision beschriebenen Felder-/Selected-Draft-Ergänzungen
+sind in den vier Spezifikationsdateien eingearbeitet; der Live-Nachweis erfolgte am
+2026-12-04 (Board #11, inkl. `TOTAL SCORE`/`RANK`).

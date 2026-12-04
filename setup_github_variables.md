@@ -11,7 +11,7 @@ Schritt-für-Schritt-Anleitung für die beiden Umgebungsvariablen, die der neue
 | Variable | Inhalt | Wer nutzt sie | Warum |
 |---|---|---|---|
 | `GITHUB_PAT` | Ein GitHub **Personal Access Token** (klassisch, Scopes `repo` + `project`) | MCP-Server `github` (Header `Authorization: Bearer …`) und MCP-Server `gh-projects` (Env `GH_PROJECTS_TOKEN`) | Anmeldung gegen die GitHub-API: Repository/Project anlegen, Draft Issues schreiben |
-| `GITHUB_OWNER` | Dein GitHub-**Benutzername** (Login) | `projects_agent` direkt | Festlegen, wem das Repository und das Project gehören (`create_project` verlangt `owner` + `owner_type`, darf nicht geraten werden) |
+| `GITHUB_OWNER` | Dein GitHub-**Benutzername** (Login) | `projects_agent` direkt | Festlegen, wem das Repository und das Project gehören (`gh_project_create` verlangt `owner`, darf nicht geraten werden) |
 
 Grundregel (AGENTS.md): **Variablen nur in der Umgebung setzen, nie ins Repository
 schreiben und nie ins Chat pingen.** `opencode.jsonc` enthält deshalb nur
@@ -121,7 +121,7 @@ neuen Werte nicht).
      - `github` (offizieller GitHub MCP, remote)
      - `gh-projects` (lokal, `C:/Users/<YOU>/.opencode/tools/gh-projects-mcp`)
    - Alternativ testen es wir in der Session: ich rufe `gh_auth_status` und
-     `projects_list` auf und melde das Ergebnis.
+     `gh_project_list` auf und melde das Ergebnis.
 3. Falls `gh-projects` einen Fehler wie `spawnSync gh ENOENT` meldet: Der Server
    arbeitet ohne die GitHub-CLI im API-Modus (über `GH_PROJECTS_TOKEN`) — nur wenn
    er trotz korrekt gesetztem Token auf die CLI besteht, zusätzlich GitHub CLI
@@ -153,7 +153,7 @@ Sobald beide Variablen sitzen und OpenCode neu gestartet ist:
 |---|---|---|
 | MCP-Server `github` meldet 401 | Token fehlt/abgelaufen/Scope fehlt | Token in B2 mit `repo` + `project` neu erzeugen, C3 + D wiederholen |
 | `Resource not accessible by integration` / 403 bei Projects | Scope `project` fehlt am klassischen Token | Token mit `project`-Scope neu erzeugen |
-| `create_project` schlägt fehl (owner) | `GITHUB_OWNER` leer/falsch | Teil A + C wiederholen |
+| `gh_project_create` schlägt fehl (owner) | `GITHUB_OWNER` leer/falsch | Teil A + C wiederholen |
 | Server in `/mcps` nicht verbunden | OpenCode nicht neu gestartet | D1: OpenCode neu starten |
 | `spawnSync gh ENOENT` | GitHub-CLI fehlt (nur wenn CLI-Modus genutzt wird) | D3: `winget install GitHub.cli` |
 

@@ -1,0 +1,70 @@
+EVALUATION OUTPUT — selected_concept.txt
+Run: 20261204_145026 | Theme: Coin Flip
+Agent: evaluation_agent | Input: concepts.txt + concepts_with_review.txt
+Weighted score: HOOK 30% + TOUCH-FRIENDLINESS 25% + THEME INTEGRATION 45%
+
+SCORING TABLE:
+| Concept | Hook | Touch | Theme | Total | Rank |
+|---------|------|-------|-------|-------|------|
+| #1  Heads You Run          | 5 | 5 | 5 | 5.00 | 1  |
+| #10 Coinflip Karting       | 5 | 4 | 5 | 4.75 | 2  |
+| #20 Last Flip Standing     | 5 | 4 | 5 | 4.75 | 3  |
+| #4  Double or Nothing Dash | 5 | 5 | 4 | 4.55 | 4  |
+| #7  Heads-Up Heist         | 4 | 4 | 5 | 4.45 | 5  |
+| #11 Solar Lunar            | 4 | 4 | 5 | 4.45 | 6  |
+| #14 Flip the Script        | 4 | 4 | 5 | 4.45 | 7  |
+| #18 Flip Dungeon           | 4 | 4 | 5 | 4.45 | 8  |
+| #8  Binary Runner          | 4 | 5 | 4 | 4.25 | 9  |
+| #13 Two-Headed Dragon      | 4 | 5 | 4 | 4.25 | 10 |
+| #16 Coin Juggler           | 4 | 5 | 4 | 4.25 | 11 |
+| #2  Two-Faced Tower Defense| 4 | 3 | 5 | 4.20 | 12 |
+| #3  Gravity Flip Platformer| 4 | 4 | 4 | 4.00 | 13 |
+| #6  Coin Surf              | 4 | 4 | 4 | 4.00 | 14 |
+| #9  Lucky Fisherman        | 3 | 5 | 4 | 3.95 | 15 |
+| #5  Flip Chess Blitz       | 4 | 3 | 4 | 3.75 | 16 |
+| #19 Mirror Match Arena     | 4 | 3 | 4 | 3.75 | 17 |
+| #12 Bounce or Break        | 3 | 4 | 4 | 3.70 | 18 |
+| #15 Quantum Garden         | 3 | 4 | 4 | 3.70 | 19 |
+| #17 Heads or Tails Tycoon  | 3 | 3 | 4 | 3.45 | 20 |
+
+(Ties ranked by concept number; totals rounded to 2 decimals)
+
+WINNING CONCEPT: #1
+FINAL DECISION: "Heads You Run" wins with a perfect 5.00 — the only concept scoring 5 on all three criteria, turning every coin flip into the level itself with pure one-tap touch controls.
+
+---
+
+FULL EVALUATION DETAILS — WINNING CONCEPT #1: Heads You Run
+
+Weighted breakdown:
+  HOOK                  5 × 0.30 = 1.50
+  TOUCH-FRIENDLINESS    5 × 0.25 = 1.25
+  THEME INTEGRATION     5 × 0.45 = 2.25
+  TOTAL                           = 5.00   (Rank 1 of 20)
+
+Expert review (browsergame_expert):
+  HOOK: 5
+  TOUCH-FRIENDLINESS: 5
+  THEME INTEGRATION: 5
+  EXPERT NOTES: Instantly readable premise — the flip literally builds the level.
+  Pure one-tap input, perfect for touch. Strongest "coin is the world" concept
+  of the set; lead with this one.
+
+Concept (from concepts.txt):
+  Genre: one-finger arcade runner.
+  USP: you literally flip the level into existence.
+  Audience: casual players with 30-second attention spans.
+  Description: Endless runner where a giant floating coin decides the road
+  ahead: tap to flip it, heads means solid ground appears, tails means the
+  floor vanishes and you leap to the next floating platform.
+  Theme integration: every obstacle, bridge and coin-gap is the direct result
+  of your flip; juice: golden particle bursts, metallic clink on landing,
+  screen shake when tails betrays you.
+
+Why it wins:
+  - Only concept with a perfect score across all three criteria.
+  - Theme weight (45%) favors concepts where the coin flip IS the mechanic —
+    here the flip literally constructs the level, the most direct possible
+    expression of "Coin Flip".
+  - One-tap input = flawless touch-first UX (AGENTS.md game requirements).
+  - Immediate readability supports the 30-second first-success target.

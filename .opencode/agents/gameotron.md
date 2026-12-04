@@ -16,10 +16,10 @@ Phase 1: Discovery
 
 Phase 2: Ideation
 - Use ideation_agent to generate 20 distinct game concepts that work with the theme
-- Use projects_agent to publish concepts.txt as draft issues to the GitHub Projects board (additive, never blocks the pipeline)
 - Have browsergame_expert review the concepts for quality and feasibility
 - Get user approval on which concept will be implemented (approval gate is mandatory after concept review)
 - Use evaluation_agent to rank concepts and select the best one
+- Use projects_agent to publish concepts.txt as draft issues, fill the expert-score fields from concepts_with_review.txt plus TOTAL SCORE/RANK from selected_concept.txt, commit all three input files to the gameotron-concepts repo, add the selected-concept draft from selected_concept.txt linking them as attachments, then archive the 19 losing concept drafts and convert the winner's draft to a real issue (additive, never blocks the pipeline)
 
 Phase 3: Design
 - Use gdd_agent to create a comprehensive Game Design Document for the selected concept
