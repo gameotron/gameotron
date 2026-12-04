@@ -137,6 +137,18 @@
   </div>
 </div>
 
+<div id="scr-victory" class="screen" style="display:none">
+  <h2>NEW BEST!</h2>
+  <div class="logo" style="font-size:clamp(48px,10vw,80px); color:#F5C542; text-shadow:0 4px 0 #7a5c10, 0 0 34px rgba(245,197,66,.7);">🏆</div>
+  <p class="sub" style="color:#8fa3c8; margin:12px 0 24px 0;">Score: <b id="victoryScore"></b></p>
+  <div class="stats" style="margin:12px 0 24px 0;">
+    <div class="chip">ZONE <b id="victoryZone"></b></div>
+    <div class="chip">COINS <b id="victoryCoins"></b></div>
+  </div>
+  <button class="btn alt" id="victoryPlayAgain">WEITER SPIELEN</button>
+  <button class="btn ghost" id="victoryMenu">START MENU</button>
+</div>
+
 <script>
 'use strict';
 /* ============================================================
@@ -169,7 +181,7 @@ var $ = function(id){ return document.getElementById(id); };
 var canvas = $('game'), ctx = canvas.getContext('2d');
 var screens = {
   title:$('scr-title'), howto:$('scr-howto'), settings:$('scr-settings'),
-  pause:$('scr-pause'), gameover:$('scr-gameover')
+  pause:$('scr-pause'), gameover:$('scr-gameover'), victory:$('scr-victory')
 };
 
 // ---------- Persistent settings ----------
@@ -237,15 +249,17 @@ function noiseBurst(dur, vol, freq){
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); g.connect(sfxG); s.start(t); s.stop(t + dur + 0.02);
 }
-function coinBell(t0, freq, vol){
-  if (!actx || !sfxOn) return;
+function coinBell(t0, freq, vol, isMusic){
+  var gate = isMusic ? musicOn : sfxOn;
+  if (!actx || !gate) return;
+  var targetG = isMusic ? musicG : sfxG;
   var o1 = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
   o1.type = 'sine'; o2.type = 'sine';
   o1.frequency.value = freq || 1046; o2.frequency.value = (freq || 1046) * 2.76;
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.linearRampToValueAtTime(vol || 0.22, t0 + 0.006);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
-  o1.connect(g); o2.connect(g); g.connect(sfxG);
+  o1.connect(g); o2.connect(g); g.connect(targetG);
   o1.start(t0); o2.start(t0); o1.stop(t0 + 0.55); o2.stop(t0 + 0.55);
 }
 function sfx(name){
@@ -303,7 +317,7 @@ function scheduler(){
       if (BASS[s]) playNote(nextNoteTime, BASS[s], 0.16, 'triangle', 0.3); // layer0: bass
       if (z >= 1 && s % 2 === 1) playHat(nextNoteTime, 0.12);           // layer1: hats
       if (z >= 2 && LEAD[s]) playNote(nextNoteTime, LEAD[s], 0.14, 'square', 0.1); // layer2
-      if (z >= 3 && s % 2 === 0) coinBell(nextNoteTime, ARP[s / 2], 0.08);         // layer3
+      if (z >= 3 && s % 2 === 0) coinBell(nextNoteTime, ARP[s / 2], 0.08, true);            // layer3: arp (music bus)
       if (z >= 4 && s % 8 === 4) playKick(nextNoteTime);                // layer4: double kick
       if (z >= 4 && s % 4 === 2) playHat(nextNoteTime, 0.07);
     }
@@ -356,7 +370,7 @@ function spawnNext(result){
   if (zoneIdx >= 4 && Math.random() < 0.4) { seg.drift = 0.8; }                  // Zone 4+: moving platforms
   segments.push(seg);
   spawnCoinsFor(seg, result);
-  if (segments.length > 8) segments.splice(0, segments.length - 8), segIdx -= (segments.length - 8 + segments.length - 8);
+  var removed = segments.length - 8; if (removed > 0) { segments.splice(0, removed); segIdx = Math.max(0, segIdx - removed); }
 }
 function spawnCoinsFor(seg, result){
   if (result === 'H') {
@@ -474,8 +488,17 @@ function step(dt){
       seg.w -= dt * 8;                          // dissolve front→back under runner
       if (runner.x < seg.x || seg.w < 0.5) { runner.air = true; runner.vy = 0; runner.vyT = 0; runner.flyT = 99; deathT = 0.0001; }
     }
-    if (seg.drift) {                            // moving platform carries runner
-      runner.x += seg.dir * seg.drift * dt;
+    if (seg.drift) { // moving platform
+      // Platform selbst translatisieren
+      seg.x += seg.dir * seg.drift * dt;
+      seg.base += seg.dir * seg.drift * dt; // base mitverschieben, damit Bounds-Logik weiterhin passt
+      // Richtungswechsel bei Überschreitung der ±2-Basisgrenze
+      if (seg.x > seg.base + 2) seg.dir = -1;
+      if (seg.x < seg.base - 2) seg.dir = 1;
+      // Runner trägt sich bei Bodenkontakt mit (carry)
+      if (!runner.air && segIdx + 1 < segments.length && segments[segIdx + 1] === seg) {
+        runner.x += seg.dir * seg.drift * dt;
+      }
       if (seg.dir > 0 && runner.x > seg.base + 2) seg.dir = -1;
       if (seg.dir < 0 && runner.x < seg.base - 2) seg.dir = 1;
     }
@@ -486,15 +509,15 @@ function step(dt){
     runner.y += runner.vy * dt - 0.5 * GRAV * dt * dt;
     runner.vy -= GRAV * dt;
     if (runner.y <= 0) {
-      runner.y = 0; runner.vy = 0;
+      // Bestimme Support ZUVOR – falls kein Support unter einem, y nicht vorbeugen auf 0 klampfen,
+      // sondern weiterfallen lassen, damit die y<-6 Death-Checks arbeiten können
       var landedSeg = segAt(runner.x);
-      if (landedSeg >= 0 && runner.flyT < 90) {
-        segIdx = landedSeg; runner.air = false; onLand();
-      } else if (landedSeg >= 0) {
+      if (landedSeg >= 0) {
+        runner.y = 0; runner.vy = 0;
         segIdx = landedSeg; runner.air = false; onLand();
       } else {
-        // over the void → keep falling
-        if (runner.flyT < 90) { runner.air = true; runner.vy = -1; }
+        // über dem Void: y nicht erzwingen auf 0; Gravity weiter anwenden
+        // und erst bei y < -6 töten (consistent mit denChecks unten)
       }
     }
     if (runner.y < -8) die();
@@ -574,17 +597,17 @@ function die(){
   sfx('death');
   shake(0.4, 14);
   burst(runner.x, 0.5, PAL.danger, 24);
-  state = 'gameover';
-  runCount++; save('runs', runCount);
   newBest = score > bestScore;
   if (newBest) { bestScore = score; save('bestScore', bestScore); sfx('best'); }
+  state = newBest ? 'victory' : 'gameover';
+  runCount++; save('runs', runCount);
   $('goTitle').textContent = newBest ? 'NEW BEST!' : 'GAME OVER';
   $('goScore').textContent = score;
   $('goBest').textContent = bestScore;
   $('goZone').textContent = (zoneIdx + 1);
   $('goCoins').textContent = coinCount;
   $('goNear').textContent = nearMisses;
-  show('gameover');
+  if (newBest) { show('victory'); } else { show('gameover'); }
 }
 function startRun(){
   ensureAudio();
@@ -708,7 +731,7 @@ function draw(){
   if (phase > 0.45) {
     ctx.fillStyle = PAL.navy; ctx.font = '700 ' + Math.round(U * 0.4) + 'px sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    var face = flip.pending ? flip.showFace : (flip.showT > 0 ? flip.result : 'H');
+    var face = flip.pending ? (flip.t / FLIP_DUR > 0.5 ? (flip.fake ? 'T' : flip.showFace) : flip.showFace) : (flip.showT > 0 ? flip.result : 'H');
     ctx.fillText(face === 'H' ? 'H' : 'T', coinX, coinY + 1);
   }
   if (flip.showT > 0) {
@@ -772,6 +795,11 @@ function roundRect(x, y, w, h, r){
 // ---------- Main loop (fixed timestep) ----------
 function frame(ts){
   if (!lastTs) lastTs = ts;
+  // Guard against drawing before first resetRun (bug #36 CRITICAL: draw() crashes on boot)
+  if (!runner || !stars) {
+    requestAnimationFrame(frame);
+    return;
+  }
   var dt = Math.min(0.1, (ts - lastTs) / 1000);
   lastTs = ts;
   acc += dt;
@@ -810,6 +838,15 @@ function show(name){
   for (var k in screens) screens[k].classList.toggle('show', k === name);
   if (name !== null && name !== undefined) { /* hud hidden except play */ }
   if (state !== 'play') $('hud').classList.remove('show');
+  // Victory screen: fill data when shown
+  if (name === 'victory') {
+    $('victoryScore').textContent = score;
+    $('victoryZone').textContent = (zoneIdx + 1);
+    $('victoryCoins').textContent = coinCount;
+  }
+  if (name === 'gameover') {
+    $('goTitle').textContent = newBest ? 'NEW BEST!' : 'GAME OVER';
+  }
 }
 function goTitle(){ state = 'title'; $('bestTitle').textContent = bestScore; show('title'); }
 function pauseGame(){ if (state !== 'play') return; state = 'pause'; syncToggles(); show('pause'); }
@@ -849,6 +886,8 @@ bind('btnResume', resumeGame);
 bind('btnQuit', goTitle);
 bind('btnRestart', startRun);
 bind('btnMenu', goTitle);
+bind('victoryPlayAgain', function(){ startRun(); }); // restart with current settings
+bind('victoryMenu', goTitle);
 $('pauseBtn').addEventListener('click', function(e){ e.stopPropagation(); ensureAudio(); sfx('ui'); pauseGame(); });
 
 syncToggles();
