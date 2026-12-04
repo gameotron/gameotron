@@ -16,6 +16,7 @@ Phase 1: Discovery
 
 Phase 2: Ideation
 - Use ideation_agent to generate 20 distinct game concepts that work with the theme
+- Use projects_agent to publish concepts.txt as draft issues to the GitHub Projects board (additive, never blocks the pipeline)
 - Have browsergame_expert review the concepts for quality and feasibility
 - Get user approval on which concept will be implemented (approval gate is mandatory after concept review)
 - Use evaluation_agent to rank concepts and select the best one

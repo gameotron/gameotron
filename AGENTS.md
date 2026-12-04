@@ -11,6 +11,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── gameotron.md      ← Orchestrator (primary, outputs to timestamped/)
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation
+├── projects_agent.md       ← Publishes concepts.txt as GitHub Projects draft issues
 ├── browsergame_expert.md   ← Expert concept review (@-mentionable)
 ├── evaluation_agent.md     ← Concept scoring and ranking
 ├── gdd_agent.md            ← Game Design Document
@@ -24,7 +25,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── deployment_agent.md     ← itch.io upload via Butler
 ```
 
-- **No `opencode.json`** — agents are invoked by name by the orchestrator, not auto-registered
+- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config and no secrets (env references only)
 - **No npm/node/bun** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock`
 - **`trijam_gamedev.md` is a legacy orchestrator.** Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
 
@@ -43,7 +44,7 @@ Create game with theme: One Way Ticket
 | Phase | Tasks | Notes |
 |-------|-------|-------|
 | 1. Discovery | `theme_agent` | Get Gameotron theme (or use theme override) |
-| 2. Ideation | `ideation_agent` → `browsergame_expert` review → **user approval** → `evaluation_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%) |
+| 2. Ideation | `ideation_agent` → `projects_agent` → `browsergame_expert` review → **user approval** → `evaluation_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). `projects_agent` publishes `concepts.txt` as draft issues (additive, skip on failure) |
 | 3. Design | `gdd_agent` | Game Design Document |
 | 4. Concept Art | `audio_agent` + `visual_agent` | **Parallel execution** |
 | 5. Implementation & Review Loop | `code_agent` → [`review_agent` + `puppeteer_agent` → `bugfix_agent`] × N | Max 3 cycles; stop when no CRITICAL/HIGH/MEDIUM remain |
@@ -74,6 +75,7 @@ Execute **one agent at a time** (exception: audio + visual run in parallel). Nev
 |-------|---------|---------------|
 | theme_agent | 2 | Ask user for theme override |
 | ideation_agent | 1 | Abort pipeline |
+| projects_agent | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
 | evaluation_agent | 1 | Abort pipeline |
 | gdd_agent | 0 | Abort immediately |
 | code_agent | 0 | Abort immediately |
@@ -105,6 +107,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 |-------|----------|----------|
 | theme_agent | `theme.txt` | — |
 | ideation_agent | `concepts.txt` | `theme.txt` |
+| projects_agent | `projects_publish_report.txt` | `concepts.txt` |
 | browsergame_expert | `concepts_with_review.txt` | `concepts.txt` |
 | evaluation_agent | `selected_concept.txt` | `concepts.txt` + `concepts_with_review.txt` |
 | gdd_agent | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
@@ -121,6 +124,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 
 - **theme_agent:** Must validate jam theme fetch. Source is gameotron.whiterabbitfactory.com, NOT itch.io directly
 - **ideation_agent:** Output section specifies 20 concepts numbered 1-20 (consistent with orchestrator spec).
+- **projects_agent:** Consumes `concepts.txt`, publishes each concept as a draft issue titled `Konzept NN: …` (title prefix = idempotency marker). Requires MCP servers `github` + `gh-projects` connected and env vars `GITHUB_PAT` (scopes `repo`, `project`) + `GITHUB_OWNER`. Draft issues AND project create/list go through `gh-projects` (`gh_project_item_create`, `gh_project_create`, `gh_project_list`) — the official GitHub MCP has neither a draft-issue tool nor (in the remote host) the projects toolset; it handles repo operations only. Never blocks the pipeline: on failure log a warning, write a partial `projects_publish_report.txt`, continue.
 - **gdd_agent:** Screen Inventory must include 6+ screens with Pause Menu containing music/SFX toggles and How To Play button
 - **review_agent:** Checks GDD compliance, game feel features (particles, screenshake, hit-stop), and all screens from Screen Inventory
 - **puppeteer_agent:** Tests at exactly 3 viewports (1920×1080, 800×600, 375×667) — touch events on mobile, mouse on desktop
