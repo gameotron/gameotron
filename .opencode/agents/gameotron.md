@@ -23,17 +23,22 @@ Phase 2: Ideation
 
 Phase 3: Design
 - Use gdd_agent to create a comprehensive Game Design Document for the selected concept
+- Use artifacts_agent to commit gdd.md to the gameotron-concepts repo and add a "GDD:" draft issue to the board (additive, never blocks the pipeline)
 
 Phase 4: Concept Development
 - Use audio_agent to define audio direction
 - Use visual_agent to define visual direction
+- Use artifacts_agent to commit audio_direction.txt and visual_direction.txt to the repo and add one draft issue each ("Audio Direction:" / "Visual Direction:") to the board (additive, never blocks the pipeline)
 
 Phase 5: Implementation
 - Use code_agent to implement the game as a single index.html file with touch + mouse controls
+- Use artifacts_agent to commit index.html to the gameotron-concepts repo (additive, never blocks the pipeline)
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * Use review_agent for static code analysis
   * Use puppeteer_agent for runtime testing
+  * Use artifacts_agent to commit the review/test files (buglist_*.txt, runtime_errors_*.txt, test_report_*.txt) and to open one real severity-labeled issue per bug from the buglist on the board (additive, never blocks the pipeline)
   * Use bugfix_agent to fix any issues found
+  * Use artifacts_agent again to push the updated index.html (additive, never blocks the pipeline)
 
 Phase 5.5: Polish
 - Use juice_agent to add particles, screenshake, hit-stop, transitions, and score popups (surgical additions only)

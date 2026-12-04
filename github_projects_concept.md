@@ -553,8 +553,34 @@ Ideation-Ergebnis nie. Ein Fehlschlag kostet den Publish, nicht die Pipeline.
 | 6b | **Artefakte im Repo:** alle drei Input-Dateien (`selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`) nach `gameotron-concepts` committet (byte-identisch verifiziert) und im Selected-Draft verlinkt | ✅ umgesetzt |
 | 6c | **Board verdichten:** 19 Verlierer-Drafts archivieren + Gewinner-Draft per `gh_project_draft_convert` zum Issue konvertieren (Spec + Live) | ✅ umgesetzt |
 | 7 | `ideation_agent.md`, `browsergame_expert.md`, `evaluation_agent.md` bleiben **unverändert** (Kreativ-/Review-/Auswahl-Aufgaben vs. Publish-Aufgabe getrennt) | ✅ |
+| 8 | **Scope-Erweiterung:** zweiter Publish-Agent `artifacts_agent` (Phasen 3–5, s. §10) | ✅ umgesetzt (Spec) |
 
 **Bereits umgesetzt über dieses Dokument hinaus:** Commit `ce3a1c1`
 (Grundvariante) — die in dieser Revision beschriebenen Felder-/Selected-Draft-Ergänzungen
 sind in den vier Spezifikationsdateien eingearbeitet; der Live-Nachweis erfolgte am
 2026-12-04 (Board #11, inkl. `TOTAL SCORE`/`RANK`).
+
+---
+
+## 10. Erweiterung: `artifacts_agent` (Phasen 3–5)
+
+**Entscheidung:** Statt `projects_agent` weiter auszubauen, gibt es einen **zweiten,
+separaten Publish-Agenten** — `.opencode/agents/artifacts_agent.md`. `projects_agent`
+beim Ideation-Block (Phase 2), `artifacts_agent` übernimmt alles ab Phase 3.
+
+| Nach | Aktion | Tool(s) |
+|------|--------|---------|
+| `gdd_agent` | `gdd.md` ins Repo + Draft-Issue `GDD: …` | `create_or_update_file`, `gh_project_item_create` |
+| `audio_agent` / `visual_agent` | `audio_direction.txt` / `visual_direction.txt` ins Repo + je ein Draft-Issue (`Audio Direction:` / `Visual Direction:`) | analog |
+| `code_agent` / `bugfix_agent` | `index.html` + Review/Test-Dateien (`buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt`) ins Repo — **nur Push, kein Issue** | `create_or_update_file` (mit `sha` für Updates) |
+| `review_agent` | **pro Bug ein ECHTES Issue** in `gameotron-concepts`, severity-geprefixt `[CRITICAL]`…`[LOW]`, Label via `gh_label_ensure`, aufs Board via `gh_project_item_add` | `gh_issue_create`, `gh_project_item_add` |
+
+Idempotenz: Repo-Pfade pfadbasiert (vorhanden → skip bzw. `sha`-Update =
+Versionshistorie), Drafts titelbasiert, Bug-Issues titelbasiert (über
+`gh_issue_list state=all`). Die Ausführung erfolgt **beim nächsten vollständigen
+Pipeline-Lauf** live — für den aktuellen Run `20261204_145026` existieren noch
+keine GDD-/Direction-/Bug-Artefakte (bislang nur die Spec umgesetzt).
+
+Aktualisiert in: `.opencode/agents/artifacts_agent.md` (neu), `gameotron.md`
+(Phasen 3/4/5), `AGENTS.md` (Architektur-Baum, Pipeline-Order, Retry-Policy,
+Datenfluss, Gotcha).

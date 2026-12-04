@@ -12,6 +12,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation
 ├── projects_agent.md       ← Publishes concepts.txt as GitHub Projects draft issues
+├── artifacts_agent.md       ← Publishes run artifacts (gdd/audio/visual/index.html/bugs) to repo + board
 ├── browsergame_expert.md   ← Expert concept review (@-mentionable)
 ├── evaluation_agent.md     ← Concept scoring and ranking
 ├── gdd_agent.md            ← Game Design Document
@@ -45,9 +46,9 @@ Create game with theme: One Way Ticket
 |-------|-------|-------|
 | 1. Discovery | `theme_agent` | Get Gameotron theme (or use theme override) |
 | 2. Ideation | `ideation_agent` → `browsergame_expert` review → **user approval** → `evaluation_agent` → `projects_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). `projects_agent` runs **after** evaluation: publishes `concepts.txt` as draft issues, fills the expert-score fields from `concepts_with_review.txt`, adds the `selected_concept.txt` draft (additive, skip on failure) |
-| 3. Design | `gdd_agent` | Game Design Document |
-| 4. Concept Art | `audio_agent` + `visual_agent` | **Parallel execution** |
-| 5. Implementation & Review Loop | `code_agent` → [`review_agent` + `puppeteer_agent` → `bugfix_agent`] × N | Max 3 cycles; stop when no CRITICAL/HIGH/MEDIUM remain |
+| 3. Design | `gdd_agent` → `artifacts_agent` | Game Design Document; then `artifacts_agent` commits `gdd.md` + adds a `GDD:` draft issue (additive) |
+| 4. Concept Art | `audio_agent` + `visual_agent` → `artifacts_agent` | **Parallel execution**; then `artifacts_agent` commits both direction files + one draft issue each (additive) |
+| 5. Implementation & Review Loop | `code_agent` → `artifacts_agent` → [`review_agent` + `puppeteer_agent` → `artifacts_agent` → `bugfix_agent` → `artifacts_agent`] × N | Max 3 cycles; stop when no CRITICAL/HIGH/MEDIUM remain. `artifacts_agent` pushes `index.html` after `code_agent`/`bugfix_agent`, and after each review pass commits the review/test files + opens one real severity-labeled issue per bug (additive) |
 | 5.5 Polish | `juice_agent` | Particles, screenshake, hit-stop, transitions, popups — surgical additions only |
 | 6. Deployment | `deployment_agent` | Butler upload; user confirms first |
 
@@ -76,6 +77,7 @@ Execute **one agent at a time** (exception: audio + visual run in parallel). Nev
 | theme_agent | 2 | Ask user for theme override |
 | ideation_agent | 1 | Abort pipeline |
 | projects_agent | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
+| artifacts_agent | 1 | Proceed with warnings (publish is additive; run artifacts stay valid) |
 | evaluation_agent | 1 | Abort pipeline |
 | gdd_agent | 0 | Abort immediately |
 | code_agent | 0 | Abort immediately |
@@ -108,6 +110,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 | theme_agent | `theme.txt` | — |
 | ideation_agent | `concepts.txt` | `theme.txt` |
 | projects_agent | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
+| artifacts_agent | `artifacts_publish_report.txt` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` (whichever exist in the run folder) |
 | browsergame_expert | `concepts_with_review.txt` | `concepts.txt` |
 | evaluation_agent | `selected_concept.txt` | `concepts.txt` + `concepts_with_review.txt` |
 | gdd_agent | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
@@ -125,6 +128,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 - **theme_agent:** Must validate jam theme fetch. Source is gameotron.whiterabbitfactory.com, NOT itch.io directly
 - **ideation_agent:** Output section specifies 20 concepts numbered 1-20 (consistent with orchestrator spec).
 - **projects_agent:** Runs **after `evaluation_agent`** (needs `selected_concept.txt`). Consumes `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt`; publishes each concept as a draft issue titled `Konzept NN: …`, creates/fills six fields — `HOOK`, `TOUCH-FRIENDLINESS`, `THEME INTEGRATION` (NUMBER), `EXPERT NOTES` (TEXT) from `concepts_with_review.txt`, plus `TOTAL SCORE` and `RANK` (NUMBER) from the `selected_concept.txt` scoring table — then adds a final `Ausgewähltes Konzept:` draft — all three input files (`selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`) are committed to `gameotron-concepts` and linked in that draft as attachments (GitHub has no issue-attachment API); afterwards the 19 losing `Konzept NN:` drafts are archived (`gh_project_item_archive`) and the winner's draft is converted to a real issue in `gameotron-concepts` (`gh_project_draft_convert`) — the `Ausgewähltes Konzept:` draft stays a draft. Requires MCP servers `github` + `gh-projects` connected and env vars `GITHUB_PAT` (scopes `repo`, `project`) + `GITHUB_OWNER`. Draft issues, project create/list, fields and item edits all go through `gh-projects` (`gh_project_item_create`, `gh_project_create`, `gh_project_list`, `gh_project_field_list/create`, `gh_project_item_edit`) — the official GitHub MCP handles repo operations only. Never blocks the pipeline: on failure log a warning, write a partial `projects_publish_report.txt`, continue.
+- **artifacts_agent:** The SECOND publishing agent (Phase 3–5, `projects_agent` keeps Phase 2). Runs four times — after `gdd_agent`, after `audio_agent`/`visual_agent`, after `code_agent`/`bugfix_agent`, and after each `review_agent` pass. Publishes whatever known artifacts exist in the run folder (idempotent: repo paths path-based, draft prefixes `GDD:`/`Audio Direction:`/`Visual Direction:` title-based): commits `gdd.md`, `audio_direction.txt`, `visual_direction.txt` (+ draft issue each), commits `index.html` + `buglist_*.txt`/`runtime_errors_*.txt`/`test_report_*.txt` (push only), and after review opens ONE REAL severity-labeled issue per bug (`[CRITICAL]…[LOW]` prefix, `gh_label_ensure` + `gh_issue_create` + `gh_project_item_add` to the board; idempotent by issue title). Same repo/board/env/MCP requirements as `projects_agent` (`gameotron-concepts`, board `Gameotron Konzepte <YYYY-MM-DD>`, `github` + `gh-projects`, `GITHUB_PAT`/`GITHUB_OWNER`). Never blocks the pipeline: on failure log a warning, write a partial `artifacts_publish_report.txt`, continue.
 - **gdd_agent:** Screen Inventory must include 6+ screens with Pause Menu containing music/SFX toggles and How To Play button
 - **review_agent:** Checks GDD compliance, game feel features (particles, screenshake, hit-stop), and all screens from Screen Inventory
 - **puppeteer_agent:** Tests at exactly 3 viewports (1920×1080, 800×600, 375×667) — touch events on mobile, mouse on desktop
