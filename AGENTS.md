@@ -120,7 +120,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 | review_agent | `buglist_HHmmss.txt` | `index.html` |
 | puppeteer_agent | `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt` | `index.html` (+ `testcases.txt` if exists) |
 | bugfix_agent | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` |
-| juice_agent | enhanced `index.html` + `juice_report.txt` | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
+| juice_agent | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (both pushed to `gameotron-concepts`) + one GitHub issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
 | deployment_agent | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt` | `index.html` |
 
 ## Agent-specific gotchas
@@ -133,7 +133,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 - **review_agent:** Checks GDD compliance, game feel features (particles, screenshake, hit-stop), and all screens from Screen Inventory
 - **puppeteer_agent:** Tests at exactly 3 viewports (1920×1080, 800×600, 375×667) — touch events on mobile, mouse on desktop
 - **bugfix_agent:** Must append fix summary to existing buglist, never rewrite `index.html` wholesale. Make minimal surgical changes. Board status tracking REQUIRED and strictly PER ISSUE, tied to actual work: set the matching issue's project Status field to **In Progress** (`gh_project_item_edit`, `single_select`, option `47fc9ee4` on board #11) at the exact moment work on that issue begins, and to **Done** (`98236657`) after that issue's fix is complete — NEVER batch-set issues upfront (untouched issues must stay `Todo`); resolve option IDs from `gh_project_field_list` (board-specific), match issues by exact title, status updates are non-blocking (warn + continue on failure).
-- **juice_agent:** Must not break working code — additives only. Max 5 juice categories per run to avoid bloat. All juice must be togglable via `juiceEnabled` flag. Runs after bugfix loop is clean, before deployment.
+- **juice_agent:** Must not break working code — additives only. Max 5 juice categories per run to avoid bloat. All juice must be togglable via `juiceEnabled` flag. Runs after bugfix loop is clean, before deployment. Phase 1 opens ONE REAL GitHub issue per juice gap (`[JUICE] <CATEGORY>: <feature>` title, `juice` label, added to board; idempotent by exact title via `gh_issue_list state=all`). Phase 2 tracks status STRICTLY PER ISSUE like bugfix_agent: **In Progress** at the moment implementation of that feature begins, **Done** after its implementation completes, unselected gaps stay `Todo` — never batch-set. Both `juice_gaps.txt` and `juice_report.txt` MUST be pushed to the repo (MCP `create_or_update_file`, `sha` on update).
 - **deployment_agent:** Butler at `.\butler-windows-amd64\butler.exe`, target `username/project:html5`, API key from `$env:BUTLER_API_KEY`. Check auth with `butler status` before upload. User must confirm deployment before Butler runs.
 - **Credentials (any agent):** itch.io credentials must come from `$ITCH_USERNAME` / `$ITCH_PASSWORD` (or `$BUTLER_API_KEY`) environment variables. Never hardcode credentials or store them in repository files.
 

@@ -8,6 +8,7 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
 - `gdd.md` (for planned juice features from GDD specs)
 - `visual_direction.txt` (for intended particle/color/animation specs)
 - `audio_direction.txt` (for intended sound feedback triggers)
+- GitHub board (Project `Gameotron Konzepte <YYYY-MM-DD>`, repo `gameotron-concepts`) — Phase 1 opens one issue per gap, Phase 2 tracks their status
 
 ## Capabilities
 - Particle system injection (dust, sparks, embers, trails, confetti)
@@ -45,9 +46,24 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
    - Existing transitions (search: `fade`, `transition`, `overlay`)
 3. Cross-reference against `visual_direction.txt` and `gdd.md` for planned juice features
 4. Create `juice_gaps.txt` listing missing/candidate features with priority
+5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-concepts`, board `Gameotron Konzepte <YYYY-MM-DD>` — MCP only, no `gh api`/shell fallback):
+   a. Title: `[JUICE] <CATEGORY>: <feature>` — idempotent by EXACT TITLE: if an issue with this title already exists (`gh_issue_list state=all`), reuse it, never create duplicates
+   b. Body: gap description, priority, juice category, source reference (gdd.md section / visual_direction.txt entry), proposed approach
+   c. Label: `juice` — ensure via `gh_label_ensure` first (create with color if missing)
+   d. Add to the board via `gh_project_item_add` (full issue URL) — a fresh issue starts in status `Todo`; do NOT touch its status in Phase 1
+6. **Push `juice_gaps.txt` to the repo** via `create_or_update_file` (get `sha` first for updates; commit message references the run ID)
+7. Log every gap + created/reused issue number and the push result
 
 ### Phase 2 — Surgical Implementation
-For each juice feature selected (by priority, max 5 per run to avoid bloat):
+For each juice feature selected from the Phase 1 gaps (by priority, max 5 per run to avoid bloat):
+
+**GitHub status workflow — STRICTLY PER ISSUE, tied to actual work (same rule as bugfix_agent):**
+- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, option ID from `gh_project_field_list` — `47fc9ee4` on board #11) — immediately before the first code edit for X
+- When X's implementation is complete → set X's issue Status to **Done** (`98236657` on board #11)
+- Gaps NOT selected in this run (beyond the max-5 cap) keep status `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality** (`Todo` = not started, `In Progress` = being implemented right now, `Done` = implemented)
+- Status updates are non-blocking: on failure log a warning and continue implementing
+
+Then, per selected feature:
 
 1. **Particles** — Inject a `class Particle` + `class ParticleSystem` (if none exists). Add emission points:
    - Player: land dust, jump poof, chakram trail, footstep puffs
@@ -92,14 +108,14 @@ For each juice feature selected (by priority, max 5 per run to avoid bloat):
 
 ## Output
 - Enhanced `index.html` with juice features appended/inserted
+- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the repo** (`gameotron-concepts`) via MCP `create_or_update_file` (idempotent: fetch `sha` via `get_file_contents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
 - `juice_report.txt` listing:
   ```
   JUICE FEATURES ADDED:
-  - [CATEGORY] Feature — location: ~line N
-  - [CATEGORY] Feature — location: ~line N
+  - [CATEGORY] Feature — location: ~line N  (GitHub issue: In Progress → Done)
   ...
   SKIPPED:
-  - [CATEGORY] Feature — reason (e.g., already exists, out of scope)
+  - [CATEGORY] Feature — reason (e.g., already exists, out of scope)  (issue status unchanged)
   ```
 
 ## Positioning in Pipeline

@@ -42,6 +42,8 @@ Phase 5: Implementation
 
 Phase 5.5: Polish
 - Use juice_agent to add particles, screenshake, hit-stop, transitions, and score popups (surgical additions only)
+  * Phase 1: opens one real GitHub issue per juice gap on the board (status `Todo`) and pushes `juice_gaps.txt` to the repo
+  * Phase 2: selects max 5 gaps and implements them — per issue: Status **In Progress** when implementation of that feature begins, **Done** when it completes (never batch-set); pushes `juice_report.txt` to the repo
 
 Phase 6: Deployment
 - Use deployment_agent to prepare and deploy
