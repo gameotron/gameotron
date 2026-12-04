@@ -37,7 +37,7 @@ Phase 5: Implementation
   * Use review_agent for static code analysis
   * Use puppeteer_agent for runtime testing
   * Use artifacts_agent to commit the review/test files (buglist_*.txt, runtime_errors_*.txt, test_report_*.txt) and to open one real severity-labeled issue per bug from the buglist on the board (additive, never blocks the pipeline)
-  * Use bugfix_agent to fix any issues found — it sets each matching board issue to Status **In Progress** before fixing and **Done** after the fix is complete
+  * Use bugfix_agent to fix any issues found — strictly per issue: it sets that issue's board Status to **In Progress** at the moment work on it actually begins and to **Done** after its fix is complete (never batch-sets statuses upfront)
   * Use artifacts_agent again to push the updated index.html (additive, never blocks the pipeline)
 
 Phase 5.5: Polish
