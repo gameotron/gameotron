@@ -37,3 +37,20 @@
 [151501] projects_agent: archive loop — 18/19 archived, 0 failed; ANOMALY: 1 losing draft was already hidden/archived before the loop (not visible in gh_project_item_list; earlier checks showed 21 items) — end state correct, no loser visible
 [151502] projects_agent: converted winner "Konzept 01: Heads You Run" via gh_project_draft_convert -> gameotron-concepts issue #1 (OPEN), item id unchanged, all 6 field values carried over
 [151503] projects_agent: verification PASS — board shows 2 items (winner as Issue + Ausgewähltes Konzept as DraftIssue), winner fields 5/5/5/notes/5.00/1 intact
+[160000] RUN CONTINUE (extended scope per user): phases 3-5 up to (but excluding) puppeteer_agent — gdd_agent → artifacts_agent → audio+visual → artifacts_agent → code_agent → artifacts_agent → review_agent → artifacts_agent → STOP before puppeteer_agent
+[160001] PHASE 3 START: execute gdd_agent (input: selected_concept.txt #1 "Heads You Run" + concepts_with_review.txt)
+[160010] gdd_agent: gdd.md written (10 sections, 7-screen inventory incl. Pause Menu with music/SFX/HowToPlay, linear difficulty + Near-Miss +50 / Zone +500)
+[160011] artifacts_agent (GDD mode): gdd.md committed to gameotron-concepts (de91e84) + draft issue "GDD: Heads You Run" (PVTI_...zhOjEyM)
+[160020] PHASE 4 START: execute audio_agent + visual_agent in parallel (input: gdd.md)
+[160030] audio_agent: audio_direction.txt written (3 concepts, winner A "Lucky Circuit" 18/15/15) | visual_agent: visual_direction.txt written (5 concepts, winner 1 "Golden Flat" 17/15/15/15/16)
+[160031] artifacts_agent (Direction mode): audio_direction.txt + visual_direction.txt committed; drafts "Audio Direction: Heads You Run" + "Visual Direction: Heads You Run" created
+[160040] PHASE 5 START: execute code_agent (input: gdd.md + audio_direction.txt + visual_direction.txt)
+[160050] code_agent: index.html written (38164 chars / 858 lines, 7 screens, touch+mouse six handlers, Web Audio "Lucky Circuit", Golden Flat palette, 5 zones)
+[160051] artifacts_agent (Build mode): index.html committed to gameotron-concepts (5165fbc, verified 38164 chars roundtrip via localhost fetch)
+[213930] review_agent: static analysis of index.html complete → buglist_213939.txt (16 bugs: 3 CRITICAL, 3 HIGH, 6 MEDIUM, 4 LOW)
+[213931] review highlights: [C] draw() crashes before first resetRun (rAF loop dies), [C] fall-death unreachable (y clamped to 0 airborne), [C] segment-trim corrupts segIdx (line 359 comma-operator bug)
+[213940] artifacts_agent (Bugs mode): created 16/16 severity-labeled issues on gameotron-concepts board #11 (Issues #36-#51, labels severity-Critical/High/Medium/Low); one real issue per bug via gh_issue_create + gh_label_ensure + gh_project_item_add; buglist_213939.txt committed with all entries linked.
+[213950] LIVE RUN COMPLETE (scope: gdd→artifacts→audio+visual→artifacts→code→artifacts→review→artifacts→STOP before puppeteer)
+[213951] Summary: gdd.md committed, audio_direction.txt+visual_direction.txt committed + drafts, index.html committed (38164 chars, verified roundtrip), 16 bugs as real labeled issues on board #11, review_agent buglist written, pipeline stopped before puppeteer_agent as requested.
+[213952] Next: user may request commit (no push) or proceed with bugfix/juice/deployment cycles.
+[214100] SPEC CHANGE (user requirement): bugfix_agent must set board Status per issue — "In Progress" before starting a fix, "Done" after completing it. Verified live: Status field PVTSSF_lAHOBediWc4Bulp3zhspbig (options Todo/In Progress/Done), gh_project_item_edit set→readback→revert PASS on test issue. Updated .opencode/agents/bugfix_agent.md (Process steps 3/5 + status workflow table), gameotron.md Phase 5 loop line, AGENTS.md (bugfix gotcha + Phase 5 detail).
