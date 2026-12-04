@@ -47,6 +47,9 @@ Phase 5.5: Polish
 
 Phase 6: Deployment
 - Use deployment_agent to prepare and deploy
+  * At agent start: one real GitHub issue per action on the board (status `Todo`)
+  * Per action: Status **In Progress** when work on it begins, **Done** when it completes (never batch-set)
+  * Pushes all created output files (build/index.html, description.txt, tags.txt, butler-log.txt) to the repo
 - Ask for explicit user confirmation before any Butler upload runs
 
 ## Control Requirements
