@@ -132,7 +132,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 - **gdd_agent:** Screen Inventory must include 6+ screens with Pause Menu containing music/SFX toggles and How To Play button
 - **review_agent:** Checks GDD compliance, game feel features (particles, screenshake, hit-stop), and all screens from Screen Inventory
 - **puppeteer_agent:** Tests at exactly 3 viewports (1920×1080, 800×600, 375×667) — touch events on mobile, mouse on desktop
-- **bugfix_agent:** Must append fix summary to existing buglist, never rewrite `index.html` wholesale. Make minimal surgical changes.
+- **bugfix_agent:** Must append fix summary to existing buglist, never rewrite `index.html` wholesale. Make minimal surgical changes. Board status tracking REQUIRED: set the matching issue's project Status field to **In Progress** (`gh_project_item_edit`, `single_select`, option `47fc9ee4` on board #11) BEFORE starting each fix, and to **Done** (`98236657`) AFTER the fix is complete; resolve option IDs from `gh_project_field_list` (board-specific), match issues by exact title, status updates are non-blocking (warn + continue on failure).
 - **juice_agent:** Must not break working code — additives only. Max 5 juice categories per run to avoid bloat. All juice must be togglable via `juiceEnabled` flag. Runs after bugfix loop is clean, before deployment.
 - **deployment_agent:** Butler at `.\butler-windows-amd64\butler.exe`, target `username/project:html5`, API key from `$env:BUTLER_API_KEY`. Check auth with `butler status` before upload. User must confirm deployment before Butler runs.
 - **Credentials (any agent):** itch.io credentials must come from `$ITCH_USERNAME` / `$ITCH_PASSWORD` (or `$BUTLER_API_KEY`) environment variables. Never hardcode credentials or store them in repository files.
@@ -145,7 +145,7 @@ After `code_agent` creates `index.html`:
    - puppeteer_agent: headless browser → `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`
 2. **IF** `[CRITICAL]`, `[HIGH]`, or `[MEDIUM]` found in EITHER file AND cycles < 3:
    - Pass combined buglist to `bugfix_agent`
-   - `bugfix_agent` fixes bugs, appends `FIXED BUGS:` section to buglist
+   - `bugfix_agent` fixes bugs, appends `FIXED BUGS:` section to buglist, and tracks each fix on the board (Status **In Progress** before the fix, **Done** after)
    - Return to step 1 for verification
 3. **IF** only `[LOW]` or clean OR 3 cycles done → proceed to Phase 5.5 (juice_agent)
 
