@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Generates 20 distinct, touch-friendly browser game concepts for the given theme"
+---
+
 # Ideation Agent
 
 ## Role

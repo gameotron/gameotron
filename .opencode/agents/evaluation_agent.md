@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Ranks the concepts with weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%) and selects the winner"
+---
+
 # Evaluation Agent
 
 ## Role

@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Headless-browser runtime testing of index.html at three viewports; produces runtime error and test reports"
+---
+
 # Puppeteer Testing Agent
 
 ## Role

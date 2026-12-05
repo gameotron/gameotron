@@ -27,9 +27,9 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── deployment_agent.md     ← itch.io upload via Butler
 ```
 
-- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config and no secrets (env references only)
-- **No npm/node/bun** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock`
-- **`trijam_gamedev.md` is a legacy orchestrator.** Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
+- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config and no secrets (env references only). **Note:** the `gh-projects` command path must be adapted to your local install — see `docs/setup-github.md`
+- **No npm/node/bun in this repo** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock`. Node.js is still a runtime prerequisite (it runs the `gh-projects` MCP server and Puppeteer) — see `docs/setup.md`
+- **`trijam_gamedev.md` is a legacy orchestrator**, moved to `docs/legacy/trijam_gamedev.md` (no longer registered as an agent). Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
 
 ## Usage
 
@@ -39,7 +39,11 @@ Use gameotron with theme: Space Potato
 Use gameotron with full controls
 Use gameotron with theme: Cyber Pumpkin with full controls
 Create game with theme: One Way Ticket
+Use gameotron with approval_override
 ```
+
+`approval_override` is the only way to enable the optional user approval gate
+(default is NO approval — see "Pipeline order").
 
 ## Pipeline order (never deviate)
 
@@ -47,14 +51,14 @@ Create game with theme: One Way Ticket
 |-------|-------|-------|
 | 0. Preflight | `github_setup_agent` | Verifies env `GITHUB_PAT`/`GITHUB_OWNER` + MCP servers `github`/`gh-projects` (live read-only probes). On failure: message + **STOP the whole pipeline** (blocks every later phase until fixed) |
 | 1. Discovery | `theme_agent` | Get Gameotron theme (or use theme override) |
-| 2. Ideation | `ideation_agent` → `browsergame_expert` review → **user approval** → `evaluation_agent` → `projects_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). `projects_agent` runs **after** evaluation: publishes `concepts.txt` as draft issues, fills the expert-score fields from `concepts_with_review.txt`, adds the `selected_concept.txt` draft (additive, skip on failure) |
+| 2. Ideation | `ideation_agent` → `browsergame_expert` review → (optional user approval) → `evaluation_agent` → `projects_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). **User approval is OPTIONAL:** default is NO approval — only when the request contains `approval_override` the user picks the concept before evaluation runs. `projects_agent` runs **after** evaluation: publishes `concepts.txt` as draft issues, fills the expert-score fields from `concepts_with_review.txt`, adds the `selected_concept.txt` draft (additive, skip on failure) |
 | 3. Design | `gdd_agent` → `artifacts_agent` | Game Design Document; then `artifacts_agent` commits `gdd.md` + adds a `GDD:` draft issue (additive) |
 | 4. Concept Art | `audio_agent` + `visual_agent` → `artifacts_agent` | **Parallel execution**; then `artifacts_agent` commits both direction files + one draft issue each (additive) |
 | 5. Implementation & Review Loop | `code_agent` → `artifacts_agent` → [`review_agent` + `puppeteer_agent` → `artifacts_agent` → `bugfix_agent` → `artifacts_agent`] × N | Max 3 cycles; stop when no CRITICAL/HIGH/MEDIUM remain. `artifacts_agent` pushes `index.html` after `code_agent`/`bugfix_agent`, and after each review pass commits the review/test files + opens one real severity-labeled issue per bug (additive) |
 | 5.5 Polish | `juice_agent` | Particles, screenshake, hit-stop, transitions, popups — surgical additions only |
 | 6. Deployment | `deployment_agent` | Butler upload; user confirms first |
 
-Execute **one agent at a time** (exception: audio + visual run in parallel). Never skip the user approval gate after concept review.
+Execute **one agent at a time** (exception: audio + visual run in parallel). The user approval gate after concept review is **optional**: it only runs when the request contains `approval_override` (default = no approval).
 
 ## Game requirements
 
@@ -151,7 +155,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 - **gdd_agent:** Screen Inventory must include 6+ screens with Pause Menu containing music/SFX toggles and How To Play button
 - **review_agent:** Checks GDD compliance, game feel features (particles, screenshake, hit-stop), and all screens from Screen Inventory
 - **puppeteer_agent:** Tests at exactly 3 viewports (1920×1080, 800×600, 375×667) — touch events on mobile, mouse on desktop
-- **bugfix_agent:** Must append fix summary to existing buglist, never rewrite `index.html` wholesale. Make minimal surgical changes. Board status tracking REQUIRED and strictly PER ISSUE, tied to actual work: set the matching issue's project Status field to **In Progress** (`gh_project_item_edit`, `single_select`, option `47fc9ee4` on board #11) at the exact moment work on that issue begins, and to **Done** (`98236657`) after that issue's fix is complete — NEVER batch-set issues upfront (untouched issues must stay `Todo`); resolve option IDs from `gh_project_field_list` (board-specific), match issues by exact title, status updates are non-blocking (warn + continue on failure).
+- **bugfix_agent:** Must append fix summary to existing buglist, never rewrite `index.html` wholesale. Make minimal surgical changes. Board status tracking REQUIRED and strictly PER ISSUE, tied to actual work: set the matching issue's project Status field to **In Progress** (`gh_project_item_edit`, `single_select`) at the exact moment work on that issue begins, and to **Done** after that issue's fix is complete — NEVER batch-set issues upfront (untouched issues must stay `Todo`); resolve `projectId`, `fieldId` (Status) and the option IDs for "In Progress"/"Done" FRESH from `gh_project_list` + `gh_project_field_list` on THIS run's board (option IDs are board-specific — every run creates its own board, so hardcoding them is forbidden), match issues by exact title, status updates are non-blocking (warn + continue on failure).
 - **juice_agent:** Must not break working code — additives only. Max 5 juice categories per run to avoid bloat. All juice must be togglable via `juiceEnabled` flag. Runs after bugfix loop is clean, before deployment. Phase 1 opens ONE REAL GitHub issue per juice gap (`[JUICE] <CATEGORY>: <feature>` title, `juice` label, added to board; idempotent by exact title via `gh_issue_list state=all`). Phase 2 tracks status STRICTLY PER ISSUE like bugfix_agent: **In Progress** at the moment implementation of that feature begins, **Done** after its implementation completes, unselected gaps stay `Todo` — never batch-set. Both `juice_gaps.txt` and `juice_report.txt` MUST be pushed to the repo (MCP `create_or_update_file`, `sha` on update).
 - **deployment_agent:** Butler at `.\butler-windows-amd64\butler.exe`, target `username/project:html5`, API key from `$env:BUTLER_API_KEY`. Check auth with `butler status` before upload. User must confirm deployment before Butler runs. At agent start create ONE REAL GitHub issue per action (`[DEPLOY] <Action>` title, `deployment` label, added to board; idempotent by exact title) — status tracking STRICTLY PER ACTION like bugfix_agent: **In Progress** when work on that action begins, **Done** when it completes, never batch-set. All output files (`build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`) MUST be pushed to the repo (MCP `create_or_update_file`, `sha` on update).
 - **Credentials (any agent):** itch.io credentials must come from `$ITCH_USERNAME` / `$ITCH_PASSWORD` (or `$BUTLER_API_KEY`) environment variables. Never hardcode credentials or store them in repository files.

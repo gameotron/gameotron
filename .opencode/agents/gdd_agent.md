@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Writes the Game Design Document (6+ screens, difficulty curve) for the selected concept"
+---
+
 # Game Design Document Agent
 
 ## Role

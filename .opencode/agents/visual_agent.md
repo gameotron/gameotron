@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Defines the visual direction (art style, palette, UI mood) for the game"
+---
+
 # Visual Direction Agent
 
 ## Role

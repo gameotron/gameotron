@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Publishes the concepts and scores as GitHub Projects draft issues and commits the input files to the run repo"
+---
+
 # Projects Agent
 
 ## Role
@@ -20,7 +25,7 @@ additive and must never abort the pipeline.
 
 ## Position in pipeline
 Phase 2, **last step — after `evaluation_agent`** (needs `selected_concept.txt`):
-`ideation_agent` → `browsergame_expert` → user approval → `evaluation_agent` → **`projects_agent`**
+`ideation_agent` → `browsergame_expert` → (optional user approval — only with `approval_override`) → `evaluation_agent` → **`projects_agent`**
 
 ## Input
 - `concepts.txt` — 20 numbered concepts (from ideation_agent)

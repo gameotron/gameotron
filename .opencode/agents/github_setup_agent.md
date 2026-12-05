@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Preflight (Phase 0): verifies GITHUB_PAT / GITHUB_OWNER and MCP reachability; stops the pipeline on failure"
+---
+
 # GitHub Setup Agent — Preflight Check
 
 ## Role
@@ -55,7 +60,7 @@ If ANY check (1–4) fails, the agent must:
    - `GITHUB_PAT`: set it in the current PowerShell session —
      `$env:GITHUB_PAT = "<classic PAT with scopes: repo, project>"`
      (never store it in repo files, never commit it)
-   - `GITHUB_OWNER`: `$env:GITHUB_OWNER = "<owner login>"` (e.g. `$env:GITHUB_OWNER = "d1373rgamedev"`)
+   - `GITHUB_OWNER`: `$env:GITHUB_OWNER = "<owner login>"` (e.g. `$env:GITHUB_OWNER = "octocat"`)
    - `MCP github` / `MCP gh-projects`: re-register per `opencode.jsonc`
      (`opencode mcp list` must show both servers as `connected`); if reachable but
      auth fails, the PAT is missing/invalid or lacks the `repo` + `project` scopes
@@ -69,7 +74,7 @@ If ANY check (1–4) fails, the agent must:
   ```
   GITHUB SETUP CHECK — Run: YYYYMMDD_HHMMSS
   - GITHUB_PAT:    set (len 40) | MISSING
-  - GITHUB_OWNER:  set (d1373rgamedev) | MISSING
+  - GITHUB_OWNER:  set (octocat) | MISSING
   - MCP github:    reachable (login=…) | NOT REACHABLE: <error>
   - MCP gh-projects: reachable (account=…, project scope ok) | NOT REACHABLE: <error>
   - consistency:   get_me().login == GITHUB_OWNER | MISMATCH (warning)

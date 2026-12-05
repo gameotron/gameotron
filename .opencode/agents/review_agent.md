@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Static code review of index.html; produces a timestamped, severity-tagged buglist"
+---
+
 # Code Review Agent
 
 ## Role

@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Defines the audio direction (music style, SFX) for the game"
+---
+
 # Audio Direction Agent
 
 ## Role

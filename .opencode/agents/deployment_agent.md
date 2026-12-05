@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Prepares and uploads the game to itch.io with the Butler CLI (only after explicit user confirmation)"
+---
+
 # Deployment Agent
 
 ## Role
@@ -45,8 +50,8 @@ When the agent starts, create a real GitHub issue for EVERY action it will perfo
 
 ### Steps 1–7 — Execute the actions with per-action status tracking
 **STRICTLY PER ACTION, tied to actual work (same rule as bugfix_agent/juice_agent):**
-- The moment work on an action actually begins → set THAT action's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, option ID from `gh_project_field_list` — `47fc9ee4` on board #11), immediately before starting it
-- When that action is complete → set its issue Status to **Done** (`98236657` on board #11)
+- The moment work on an action actually begins → set THAT action's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, field + option ID resolved from `gh_project_field_list` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded), immediately before starting it
+- When that action is complete → set its issue Status to **Done** (option ID resolved the same way)
 - Actions not yet started stay `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality**
 - Status updates are non-blocking: on failure log a warning and continue with the action
 - An action that fails (e.g., upload denied) keeps status `In Progress` or returns to `Todo` per outcome and is noted in butler-log.txt — never `Done` unless completed

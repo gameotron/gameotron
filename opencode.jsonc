@@ -1,5 +1,19 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  // ---------------------------------------------------------------------------
+  // MCP servers used by the publishing agents (projects_agent, artifacts_agent,
+  // bugfix_agent, juice_agent, deployment_agent) and by the Phase 0 preflight
+  // (github_setup_agent). Full setup guide: docs/setup-github.md
+  //
+  // Both servers read the GitHub token from the environment only — no secrets
+  // are stored in this file. See docs/setup-github.md for creating GITHUB_PAT
+  // (classic token, scopes: repo + project) and GITHUB_OWNER.
+  //
+  // IMPORTANT: "command" below points to the gh-projects MCP server server.mjs.
+  // The path is machine-specific — after cloning this repo, change it to YOUR
+  // local install location (instructions: docs/setup-github.md → "Install the
+  // gh-projects MCP server").
+  // ---------------------------------------------------------------------------
   "mcp": {
     "servers": {
       "github": {

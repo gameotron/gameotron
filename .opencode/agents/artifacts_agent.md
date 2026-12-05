@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Commits run artifacts to the run repo and mirrors them as drafts / issues on the run board (never blocking)"
+---
+
 # Artifacts Agent
 
 ## Role

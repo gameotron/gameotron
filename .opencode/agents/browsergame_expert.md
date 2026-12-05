@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Expert review of the generated concepts: scores HOOK / TOUCH-FRIENDLINESS / THEME INTEGRATION 1-5"
+---
+
 # Browser Game Expert Consultant
 
 ## Role

@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Implements the game as a single self-contained index.html with touch + mouse controls"
+---
+
 # Code Implementation Agent
 
 ## Role

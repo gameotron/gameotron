@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Discovers and validates the current Gameotron jam theme (theme override is handled by the orchestrator)"
+---
+
 # Theme Agent
 
 ## Role

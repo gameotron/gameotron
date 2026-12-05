@@ -1,3 +1,8 @@
+---
+mode: subagent
+description: "Adds game-feel polish (particles, screenshake, hit-stop, transitions) without breaking working code"
+---
+
 # Juice Agent — Game Feel & Polish
 
 ## Role
@@ -58,8 +63,8 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
 For each juice feature selected from the Phase 1 gaps (by priority, max 5 per run to avoid bloat):
 
 **GitHub status workflow — STRICTLY PER ISSUE, tied to actual work (same rule as bugfix_agent):**
-- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, option ID from `gh_project_field_list` — `47fc9ee4` on board #11) — immediately before the first code edit for X
-- When X's implementation is complete → set X's issue Status to **Done** (`98236657` on board #11)
+- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, field + option ID resolved from `gh_project_field_list` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded) — immediately before the first code edit for X
+- When X's implementation is complete → set X's issue Status to **Done** (option ID resolved the same way)
 - Gaps NOT selected in this run (beyond the max-5 cap) keep status `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality** (`Todo` = not started, `In Progress` = being implemented right now, `Done` = implemented)
 - Status updates are non-blocking: on failure log a warning and continue implementing
 

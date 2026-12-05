@@ -1,3 +1,8 @@
+---
+mode: primary
+description: "GAMEOTRON orchestrator: runs the whole game-creation pipeline (Phase 0-6) and passes data between the specialized agents"
+---
+
 # GAMEOTRON Game Development Orchestrator
 
 ## Instructions
@@ -21,7 +26,10 @@ Phase 1: Discovery
 Phase 2: Ideation
 - Use ideation_agent to generate 20 distinct game concepts that work with the theme
 - Have browsergame_expert review the concepts for quality and feasibility
-- Default is NO User approval. But if approval_override, then get user approval on which concept will be implemented
+- User approval is OPTIONAL. Default = NO approval (evaluation selects the winner automatically).
+  Only when the request contains `approval_override` (e.g. "use @gameotron with approval_override"),
+  ask the user which concept will be implemented before evaluation continues.
+  Without `approval_override` this gate must NOT be shown.
 - Use evaluation_agent to rank concepts and select the best one
 - Use projects_agent to publish concepts.txt as draft issues, fill the expert-score fields from concepts_with_review.txt plus TOTAL SCORE/RANK from selected_concept.txt, commit all three input files to the run's repo (naming scheme per projects_agent.md: `gameotron-<RUN_ID>-<theme-slug>`), add the selected-concept draft from selected_concept.txt linking them as attachments, then archive the 19 losing concept drafts and convert the winner's draft to a real issue (additive, never blocks the pipeline)
 
@@ -82,7 +90,7 @@ Optional controls ("full controls"): WASD, Arrow keys, Space
 Follow these exact rules:
 1. Execute ONLY one specialized agent task at a time
 2. Wait for that agent's complete response before proceeding
-3. Never skip required user approval gates
+3. Show the user approval gate ONLY when `approval_override` was requested (default: no approval gate)
 4. Follow the exact phase order without deviation
 5. Re-run failed agent tasks according to retry policy in AGENTS.md
 6. Abort pipeline only when retry policy mandates it

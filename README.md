@@ -115,20 +115,27 @@ Once testing is complete, deployment assets and deliverables are prepared. The g
 
 ## Workflow
 
-GAMEOTRON follows a structured six-phase pipeline with a polish pass:
+GAMEOTRON follows a seven-step pipeline (Phase 0 preflight + Phases 1–6 with a polish pass in 5.5):
+
+### Phase 0: Preflight
+
+* `github_setup_agent` verifies `GITHUB_PAT` / `GITHUB_OWNER` and both MCP servers with live read-only probes
+* Any failure stops the whole pipeline with fix instructions — nothing runs on a broken setup
+* Setup guide: **[docs/setup-github.md](docs/setup-github.md)**
 
 ### Phase 1: Discovery
 
 * Fetch the theme from the official theme page (`gameotron.whiterabbitfactory.com`)
 * Validate with up to 3 consistent fetches
-* Or skip discovery entirely with a theme override
+* Or skip discovery entirely with a theme override (see **Theme discovery** below)
 
 ### Phase 2: Ideation
 
 * Generate 20 game concepts
 * Expert review (HOOK / TOUCH / THEME, each 1-5)
-* **Mandatory user approval gate** — the user selects a concept before the pipeline continues
 * Weighted evaluation (HOOK 30%, TOUCH 25%, THEME 45%) selects the best concept
+* **Optional user approval gate** — off by default; add `approval_override` to
+  your request if you want to pick the concept yourself (see **Usage**)
 
 ### Phase 3: Design
 
@@ -160,46 +167,120 @@ GAMEOTRON follows a structured six-phase pipeline with a polish pass:
 
 ---
 
+## Documentation
+
+All setup details live in separate files under [`docs/`](docs/):
+
+| Guide | Contents |
+|---|---|
+| [docs/setup.md](docs/setup.md) | **Start here** — prerequisites (OpenCode V2, Node.js, Git), install, first run, troubleshooting |
+| [docs/setup-github.md](docs/setup-github.md) | `GITHUB_PAT` + `GITHUB_OWNER`, both MCP servers, error table |
+| [docs/setup-testing.md](docs/setup-testing.md) | Puppeteer / headless Chromium for Phase 5 |
+| [docs/setup-deployment.md](docs/setup-deployment.md) | Butler CLI, itch.io API key, custom `BUTLER_PATH` |
+| [docs/legacy/](docs/legacy/) | the superseded `trijam_gamedev` orchestrator (reference only) |
+| [docs/de/](docs/de/) | original German versions of the setup guide and the GitHub Projects specification |
+
+Documentation language: **English** for everything you need to run the system.
+The original German documents are kept unchanged for reference under `docs/de/`.
+
+Note: the boards and draft issues created by the agents use German title
+prefixes (`Konzept NN:`, `Ausgewähltes Konzept:`, `Gameotron Konzepte …`,
+`Quelle: … · Status: Published`). These prefixes are **idempotency markers** —
+existing boards depend on them, so they are intentionally left in German.
+
+---
+
 ## Getting Started
 
 Follow these steps to set up and run GAMEOTRON in OpenCode:
 
-### 1. Install OpenCode
-Make sure you have **OpenCode** installed on your system. This serves as the primary prerequisite.
+### 1. Prerequisites
+
+| Requirement | Needed for |
+|---|---|
+| **OpenCode V2** | running the agents (V2 config schema + agent frontmatter) |
+| **Node.js 20+** | `gh-projects` MCP server and Puppeteer |
+| **Git** | cloning this repository |
+| **GitHub account + classic PAT** (`repo`, `project` scopes) | Phase 0 preflight and all publishing phases |
+| Puppeteer / Chromium *(optional)* | Phase 5 runtime testing — else testing is skipped |
+| Butler CLI *(optional)* | Phase 6 deployment — else upload is skipped |
+
+Details: **[docs/setup.md](docs/setup.md)**
 
 ### 2. Clone the Repository
-Clone the `gameotron` directory into your local project structure. 
 
-### 3. Add the Project to OpenCode
+```powershell
+git clone https://github.com/gameotron/gameotron.git
+cd gameotron
+```
+
+### 3. Configure GitHub + MCP servers
+
+Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
+`GITHUB_OWNER`, install the `gh-projects` MCP server and point `opencode.jsonc`
+at it. Phase 0 fails without this.
+
+### 4. Add the Project to OpenCode
+
 1. Open the **OpenCode** application.
 2. On the start page, **Add Project**.
-3. Select the root folder.
+3. Select the root folder of the clone.
 
-### 4. Open the Session
+### 5. Open the Session
+
 1. Select the newly added gameotron project from your list.
 2. Click on **New Session** to initialize the environment.
 
-### 5. Run GAMEOTRON
-1. Inside the session, choose your preferred AI model (e.g., the free **MiMo-V2.6-Flash Free**).
+### 6. Run GAMEOTRON
+
+1. Inside the session, choose any capable AI model (no particular provider is required).
 2. In the chat/input prompt, type the following command to activate the orchestrator:
+
    ```text
    use @gameotron
    ```
+
    for more information see section **Usage**
 
 ---
 
 ## Usage
 
-```
+```text
+use @gameotron
 Use gameotron
 Use gameotron with theme: Space Potato
 Use gameotron with full controls
 Use gameotron with theme: Cyber Pumpkin with full controls
 Create game with theme: One Way Ticket
+use @gameotron with approval_override
 ```
 
-Theme override syntax: `"with theme: X"`, `"theme: X"`, or `"Create game with theme: X"` — skips theme discovery and passes the theme directly to ideation.
+* **Theme override** — syntax `"with theme: X"`, `"theme: X"`, or
+  `"Create game with theme: X"`: skips theme discovery and passes the theme
+  directly to ideation.
+* **`approval_override`** — the only way to enable the user approval gate.
+  Default is **no approval**: `evaluation_agent` selects the winning concept
+  automatically. With `approval_override` the pipeline stops after the expert
+  review and asks you which concept should be implemented.
+
+---
+
+## Theme discovery
+
+By default Phase 1 fetches the jam theme from
+
+```text
+http://gameotron.whiterabbitfactory.com/theme.html
+```
+
+* **Extraction rule:** take the text after `The THEME is:` up to the end of that line, trimmed.
+* **Validation:** fetched up to 3 times; all parses must be non-empty and
+  identical, otherwise the pipeline asks you for a theme override.
+* **Availability:** this is a plain-HTTP third-party page that this project does
+  not control. If it is unreachable or the format changed, use the **theme
+  override** shown in **Usage** — that is a fully supported workflow and skips
+  the network fetch entirely.
 
 ---
 
@@ -274,5 +355,5 @@ GAMEOTRON focuses on transforming ideas and concepts into playable experiences t
 
 ## License
 
-This project is licensed under the PolyForm Noncommercial License 1.0.0 - see the [LICENSE] file for details.
+This project is licensed under the PolyForm Noncommercial License 1.0.0 — see [LICENSE.md](LICENSE.md) for details.
 
