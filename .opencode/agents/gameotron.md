@@ -44,12 +44,12 @@ Phase 4: Concept Development
 
 Phase 5: Implementation
 - Use code_agent to implement the game as a single index.html file with touch + mouse controls
-- Optional: if the user supplied custom test scenarios, make sure `testcases.txt` sits in the run folder before testing starts — puppeteer_agent executes it in addition to its built-in checks (format: see puppeteer_agent.md); without the file testing simply runs the built-in checks
+- Note for the review loop: puppeteer_agent generates `testcases.txt` itself at the start of each cycle from gdd.md + index.html (complete test plan: STANDARD + GDD sections, every test documented as one line; format/derivation rules in puppeteer_agent.md). No user-supplied test file exists — pass gdd.md and index.html content to the agent as input
 - Use artifacts_agent to commit index.html to the run's repo (per naming scheme; additive, never blocks the pipeline)
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * Use review_agent for static code analysis
-  * Use puppeteer_agent for runtime testing
-  * Use artifacts_agent to commit the review/test files (buglist_*.txt, runtime_errors_*.txt, test_report_*.txt) and to open one real severity-labeled issue per bug from the buglist on the board (additive, never blocks the pipeline)
+  * Use puppeteer_agent for runtime testing — pass gdd.md (spec) + index.html; it regenerates `testcases.txt` (full test plan) and writes `test_report_HHmmss.txt` with a 1:1 result per plan line
+  * Use artifacts_agent to commit the test plan and review/test files (testcases.txt, buglist_*.txt, runtime_errors_*.txt, test_report_*.txt) and to open one real severity-labeled issue per bug from the buglist on the board (additive, never blocks the pipeline)
   * Use bugfix_agent to fix any issues found — strictly per issue: it sets that issue's board Status to **In Progress** at the moment work on it actually begins and to **Done** after its fix is complete (never batch-sets statuses upfront)
   * Use artifacts_agent again to push the updated index.html (additive, never blocks the pipeline)
 

@@ -102,12 +102,14 @@ Every generated game goes through validation cycles that include:
 
 * Static code review
 * Runtime testing
-* Issue detection
 * Automated bug fixing
 
-You can supply your own scenarios: drop a `testcases.txt` into the run folder
-before Phase 5 and the runtime test pass executes them on top of its built-in
-checks (format: see `puppeteer_agent.md`).
+Testing is fully documented: before each test pass the test agent generates
+`testcases.txt` — the complete test plan (built-in checks as `STANDARD` section,
+everything the GDD requires as `GDD` section) — executes every line, and records
+a PASS/FAIL/BLOCKED result per line in the test report. The plan and the report
+are pushed to the run's repository, so the full test coverage of a run is
+always inspectable. Format details: `puppeteer_agent.md`.
 
 The process repeats until major issues are resolved or review limits are reached.
 

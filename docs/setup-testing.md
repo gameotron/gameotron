@@ -18,7 +18,8 @@ simulates mouse/touch input at three viewports and captures runtime errors:
 | Desktop-small 800×600 | mouse |
 | Mobile 375×667 | touch (`touchstart`/`touchmove`/`touchend`) |
 
-Outputs: `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`.
+Outputs: `testcases.txt` (auto-generated test plan), `runtime_errors_HHmmss.txt`,
+`test_report_HHmmss.txt`.
 
 ---
 
@@ -68,20 +69,24 @@ Prints `OK Chrome/…` on success.
   macOS/Linux) between runs — otherwise every environment re-downloads Chrome.
 * **No browser at all?** Tell the orchestrator to skip testing, or just let the
   retry policy handle it — the pipeline does not abort.
-* The agent must never modify `index.html`; it only reads it and writes the two
-  report files into the run folder.
+* The agent must never modify `index.html`; it only reads it (plus `gdd.md`) and
+  writes `testcases.txt` and the two report files into the run folder.
 
-## Optional: custom scenarios (`testcases.txt`)
+## Test plan: `testcases.txt` (auto-generated)
 
-If you want specific behaviour verified, put a `testcases.txt` into the run
-folder (`gameotron_output/<RUN_ID>/`) before Phase 5 starts:
+There is nothing to prepare here: at the start of every test pass the agent
+generates `testcases.txt` itself from `gdd.md` + `index.html`:
 
 ```
-Title screen shows Start | EXPECT: Start button visible | EXPECT: no console error
-Open pause menu, toggle music, resume | EXPECT: music stays off after resume
+# SECTION: STANDARD   ← all built-in checks (load, 3 viewports, touch/mouse,
+#                         buttons/menus, canvas, console errors, state transitions)
+# SECTION: GDD        ← every requirement from the GDD (screens, controls,
+#                         mechanics, game states) — spec is the oracle
 ```
 
-The agent runs these in addition to its built-in checks and appends a
-`CUSTOM TEST CASES` section (PASS / FAIL / BLOCKED) to `test_report_HHmmss.txt`.
-No file = no custom tests, the built-in checks still run. Full format:
-`puppeteer_agent.md` → „Custom test cases".
+Every line is `<steps> | EXPECT: <expected result>`, every line is executed,
+and `test_report_HHmmss.txt` maps the plan 1:1 (PASS / FAIL / BLOCKED /
+SKIPPED + `executed n/total`). The plan is pushed to the run's repo together
+with the report, so a run's test coverage is always inspectable. Full format
+and derivation rules: `puppeteer_agent.md` → „testcases.txt — auto-generated
+complete test plan".

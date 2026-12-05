@@ -17,7 +17,8 @@ everything from Phase 3 onward:
 2. after `audio_agent` / `visual_agent` → commit `audio_direction.txt` /
    `visual_direction.txt` + a draft issue for each,
 3. after `code_agent` (and each bugfix/juice iteration) → commit the build
-   artifacts: `index.html` + review/test files (`buglist_*.txt`,
+   artifacts: `index.html` + the test plan `testcases.txt` +
+   review/test files (`buglist_*.txt`,
    `runtime_errors_*.txt`, `test_report_*.txt`),
 4. after `review_agent` → ONE REAL ISSUE per bug found in the buglist
    (severity-prefixed, added to the board).
@@ -44,6 +45,8 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
   - `visual_direction.txt` (visual_agent)
   - `index.html` (code_agent / bugfix_agent / juice_agent)
   - `buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt` (review/puppeteer)
+  - `testcases.txt` (auto-generated test plan from puppeteer_agent — publishes
+    which tests were planned, complements the results in `test_report_*.txt`)
 - env: `GITHUB_PAT` (classic PAT, scopes: `repo`, `project`)
 - env: `GITHUB_OWNER` (GitHub user or org login that owns repo + project)
 
@@ -63,6 +66,7 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
 | `audio_direction.txt` | `audio_direction.txt` | draft issue, title prefix `Audio Direction:` |
 | `visual_direction.txt` | `visual_direction.txt` | draft issue, title prefix `Visual Direction:` |
 | `index.html` | `index.html` | none (push only) |
+| `testcases.txt` | `testcases.txt` | none (push only) |
 | `buglist_*.txt` | same filename | none (push only) |
 | `runtime_errors_*.txt` | same filename | none (push only) |
 | `test_report_*.txt` | same filename | none (push only) |
@@ -98,7 +102,7 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
      ---
      Quelle: <source agent> · Run: YYYYMMDD_HHMMSS · Status: Published
      ```
-6. Commit build artifacts (`index.html`, `buglist_*.txt`,
+6. Commit build artifacts (`index.html`, `testcases.txt`, `buglist_*.txt`,
    `runtime_errors_*.txt`, `test_report_*.txt`) — same idempotent commit logic
    as step 4 (updates allowed: every bugfix/juice iteration creates a new commit);
    NO draft issues for these
