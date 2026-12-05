@@ -139,8 +139,10 @@ neuen Werte nicht).
 Sobald beide Variablen sitzen und OpenCode neu gestartet ist:
 
 1. `projects_agent`-Probeaufruf mit einer kleinen `concepts.txt` (z. B. 2 Konzepte)
-   → prüfen, dass Repository `gameotron-concepts` und Project
-   `Gameotron Konzepte <Datum>` automatisch angelegt werden.
+   → prüfen, dass Repository `gameotron-<RUN_ID>-<theme-slug>` und Project
+   `Gameotron Konzepte <RUN_ID> · <Theme>` automatisch angelegt werden
+   (eindeutig pro Run, mehrere Läufe pro Tag möglich; Schema siehe
+   `projects_agent.md` bzw. AGENTS.md „Run naming scheme")
 2. Im Board unter `https://github.com/<GITHUB_OWNER>?tab=projects` die Draft Issues
    mit Präfix `Konzept NN:` begutachten.
 3. Zweiten Lauf starten → **keine** Duplikate (Idempotenz über das Titelpräfix).

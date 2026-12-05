@@ -7,7 +7,7 @@ Prepare and upload the game to itch.io using Butler CLI, tracking every action a
 - Final index.html
 - Description text
 - Tags
-- GitHub board (Project `Gameotron Konzepte <YYYY-MM-DD>`, repo `gameotron-concepts`) — one issue per action, status tracked during execution
+- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`) — one issue per action, status tracked during execution
 
 ## Capabilities
 - Butler CLI upload to itch.io
@@ -29,7 +29,7 @@ Prepare and upload the game to itch.io using Butler CLI, tracking every action a
 ## Process
 
 ### Step 0 — Agent start: create ONE ISSUE PER ACTION (before doing any work)
-When the agent starts, create a real GitHub issue for EVERY action it will perform (repo `gameotron-concepts`, MCP only — no `gh api`/shell fallback):
+When the agent starts, create a real GitHub issue for EVERY action it will perform (repo `gameotron-<RUN_ID>-<theme-slug>`, MCP only — no `gh api`/shell fallback):
 - Title: `[DEPLOY] <Action>` — idempotent by EXACT TITLE: if an issue with this title already exists (`gh_issue_list state=all`), reuse it, never create duplicates
 - Label: `deployment` — ensure via `gh_label_ensure` first (create with color if missing)
 - Add each issue to the board via `gh_project_item_add` (full issue URL) — fresh issues start in status `Todo`; do NOT touch any status yet
@@ -60,7 +60,7 @@ When the agent starts, create a real GitHub issue for EVERY action it will perfo
 7. Create tags.txt with recommended tags
 
 ### Step 8 — Push created output files to the repo
-Push ALL output files created by this agent to `gameotron-concepts` via MCP `create_or_update_file` (fetch `sha` via `get_file_contents` first when the path already exists; commit message references the run ID):
+Push ALL output files created by this agent to the run's repo (`gameotron-<RUN_ID>-<theme-slug>`) via MCP `create_or_update_file` (fetch `sha` via `get_file_contents` first when the path already exists; commit message references the run ID):
 - `build/index.html`
 - `description.txt`
 - `tags.txt`

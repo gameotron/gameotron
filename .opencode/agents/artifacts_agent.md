@@ -1,8 +1,10 @@
 # Artifacts Agent
 
 ## Role
-Publish the run's design/build artifacts to the `gameotron-concepts` repo and
-mirror them on the GitHub Projects board. This is the SECOND publishing agent —
+Publish the run's design/build artifacts to the run's repo
+(`gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`)
+and mirror them on the GitHub Projects board (`Gameotron Konzepte <RUN_ID> · <Theme>`).
+This is the SECOND publishing agent —
 `projects_agent` keeps Phase 2 (concepts/evaluation), `artifacts_agent` handles
 everything from Phase 3 onward:
 
@@ -43,8 +45,11 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
 ## Prerequisites
 - MCP server `github` connected (official GitHub MCP — repo operations only)
 - MCP server `gh-projects` connected (draft issues, fields, items, real issues)
-- Same repo/board as `projects_agent`: repo `gameotron-concepts`,
-  board title `Gameotron Konzepte <YYYY-MM-DD>` (run date)
+- Same naming scheme as `projects_agent` (see its "Run naming scheme" section):
+  repo `gameotron-<RUN_ID>-<theme-slug>` (theme hint from `theme.txt`),
+  board title `Gameotron Konzepte <RUN_ID> · <Theme>` — RUN_ID makes both unique,
+  so multiple runs per day never collide (legacy run 20261204_145026 keeps its
+  old names: repo `gameotron-concepts`, board `Gameotron Konzepte 2026-12-04`)
 
 ## Artifact → repo / board mapping
 | Local file (run folder) | Repo path (main) | Board mirror |
@@ -56,17 +61,18 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
 | `buglist_*.txt` | same filename | none (push only) |
 | `runtime_errors_*.txt` | same filename | none (push only) |
 | `test_report_*.txt` | same filename | none (push only) |
-| bugs parsed from `buglist_*.txt` | — | **real issues** in `gameotron-concepts` + added to the board |
+| bugs parsed from `buglist_*.txt` | — | **real issues** in the run's repo + added to the board |
 
 ## Process
 1. Scan the run folder for the known artifacts above
    - if none exist yet → log a warning, write an empty report, return (never fail)
-2. Ensure repository exists (same as `projects_agent`):
+2. Derive repo name + board title per the naming scheme (`RUN_ID` from the run
+   folder, `<theme-slug>` from `theme.txt`), then ensure repository exists:
    - `github.search_repositories` → if not found: `github.create_repository`
-     (name: `gameotron-concepts`, `autoInit: true`, `private: true`)
+     (name: `gameotron-<RUN_ID>-<theme-slug>`, `autoInit: true`, `private: true`)
 3. Ensure project/board exists:
-   - `gh-projects.gh_project_list` (owner) → match title
-     `Gameotron Konzepte <YYYY-MM-DD>`, must be open
+   - `gh-projects.gh_project_list` (owner) → EXACT-match this run's title
+     `Gameotron Konzepte <RUN_ID> · <Theme>`, must be open
    - if not found: `gh-projects.gh_project_create` (owner, title) → `number`
 4. Commit design/direction files (idempotent):
    - `github.get_file_contents` (owner, repo, path, ref: `main`)
@@ -98,7 +104,7 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
    - ensure severity labels once per repo:
      `gh-projects.gh_label_ensure` (owner, repo, name: `<SEVERITY>`,
      color: CRITICAL `d73a4a`, HIGH `e99695`, MEDIUM `fbca04`, LOW `0e8a16`)
-   - `gh-projects.gh_issue_create` (owner, repo: `gameotron-concepts`,
+   - `gh-projects.gh_issue_create` (owner, repo: `gameotron-<RUN_ID>-<theme-slug>`,
      title: `[<SEVERITY>] <bug text>`, labels: [`<SEVERITY>`], body):
      ```
      <full bug line / context from the buglist>

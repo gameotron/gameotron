@@ -8,7 +8,7 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
 - `gdd.md` (for planned juice features from GDD specs)
 - `visual_direction.txt` (for intended particle/color/animation specs)
 - `audio_direction.txt` (for intended sound feedback triggers)
-- GitHub board (Project `Gameotron Konzepte <YYYY-MM-DD>`, repo `gameotron-concepts`) — Phase 1 opens one issue per gap, Phase 2 tracks their status
+- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`) — Phase 1 opens one issue per gap, Phase 2 tracks their status
 
 ## Capabilities
 - Particle system injection (dust, sparks, embers, trails, confetti)
@@ -46,7 +46,7 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
    - Existing transitions (search: `fade`, `transition`, `overlay`)
 3. Cross-reference against `visual_direction.txt` and `gdd.md` for planned juice features
 4. Create `juice_gaps.txt` listing missing/candidate features with priority
-5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-concepts`, board `Gameotron Konzepte <YYYY-MM-DD>` — MCP only, no `gh api`/shell fallback):
+5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-<RUN_ID>-<theme-slug>`, board `Gameotron Konzepte <RUN_ID> · <Theme>` — MCP only, no `gh api`/shell fallback):
    a. Title: `[JUICE] <CATEGORY>: <feature>` — idempotent by EXACT TITLE: if an issue with this title already exists (`gh_issue_list state=all`), reuse it, never create duplicates
    b. Body: gap description, priority, juice category, source reference (gdd.md section / visual_direction.txt entry), proposed approach
    c. Label: `juice` — ensure via `gh_label_ensure` first (create with color if missing)
@@ -108,7 +108,7 @@ Then, per selected feature:
 
 ## Output
 - Enhanced `index.html` with juice features appended/inserted
-- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the repo** (`gameotron-concepts`) via MCP `create_or_update_file` (idempotent: fetch `sha` via `get_file_contents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
+- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the run's repo** (`gameotron-<RUN_ID>-<theme-slug>`) via MCP `create_or_update_file` (idempotent: fetch `sha` via `get_file_contents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
 - `juice_report.txt` listing:
   ```
   JUICE FEATURES ADDED:

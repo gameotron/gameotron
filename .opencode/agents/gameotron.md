@@ -19,11 +19,11 @@ Phase 2: Ideation
 - Have browsergame_expert review the concepts for quality and feasibility
 - Get user approval on which concept will be implemented (approval gate is mandatory after concept review)
 - Use evaluation_agent to rank concepts and select the best one
-- Use projects_agent to publish concepts.txt as draft issues, fill the expert-score fields from concepts_with_review.txt plus TOTAL SCORE/RANK from selected_concept.txt, commit all three input files to the gameotron-concepts repo, add the selected-concept draft from selected_concept.txt linking them as attachments, then archive the 19 losing concept drafts and convert the winner's draft to a real issue (additive, never blocks the pipeline)
+- Use projects_agent to publish concepts.txt as draft issues, fill the expert-score fields from concepts_with_review.txt plus TOTAL SCORE/RANK from selected_concept.txt, commit all three input files to the run's repo (naming scheme per projects_agent.md: `gameotron-<RUN_ID>-<theme-slug>`), add the selected-concept draft from selected_concept.txt linking them as attachments, then archive the 19 losing concept drafts and convert the winner's draft to a real issue (additive, never blocks the pipeline)
 
 Phase 3: Design
 - Use gdd_agent to create a comprehensive Game Design Document for the selected concept
-- Use artifacts_agent to commit gdd.md to the gameotron-concepts repo and add a "GDD:" draft issue to the board (additive, never blocks the pipeline)
+- Use artifacts_agent to commit gdd.md to the run's repo (per naming scheme) and add a "GDD:" draft issue to the board (additive, never blocks the pipeline)
 
 Phase 4: Concept Development
 - Use audio_agent to define audio direction
@@ -32,7 +32,7 @@ Phase 4: Concept Development
 
 Phase 5: Implementation
 - Use code_agent to implement the game as a single index.html file with touch + mouse controls
-- Use artifacts_agent to commit index.html to the gameotron-concepts repo (additive, never blocks the pipeline)
+- Use artifacts_agent to commit index.html to the run's repo (per naming scheme; additive, never blocks the pipeline)
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * Use review_agent for static code analysis
   * Use puppeteer_agent for runtime testing

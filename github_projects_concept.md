@@ -3,6 +3,11 @@
 > **Status:** Spezifikation — **umgesetzt** (Agenten-Datei, Orchestrator, AGENTS.md, MCP-Setup;
 > Live-Verifikation des vollen Pfads abgeschlossen: 2026-12-04, 6 Felder × 120 Werte,
 > Selected-Draft mit Anhang)
+> **Namensschema (2026-12-05):** Repo und Board sind ab jetzt pro Run eindeutig —
+> Repo `gameotron-<RUN_ID>-<theme-slug>`, Board `Gameotron Konzepte <RUN_ID> · <Theme>`
+> (mehrere Läufe pro Tag möglich, Thema als Hinweis; Details in `projects_agent.md`
+> bzw. AGENTS.md „Run naming scheme"). Der Live-Run `20261204_145026` behält
+> historisch seine alten Namen (`gameotron-concepts`, Board #11).
 > **Betrifft:** den Agenten `projects_agent` (`.opencode/agents/projects_agent.md`,
 > Einbindung als letzter Schritt von Phase 2)
 > **Stand:** 2026-12-04 (Recherche + Implementierung)
@@ -22,13 +27,13 @@ Ideation-Blocks **nach `evaluation_agent`** im **GitHub Projects (v2) Board**:
    Scoring-Tabelle in `selected_concept.txt` — für alle 20 Konzepte befüllt,
 3. ein abschließendes Draft Issue mit dem Inhalt von `selected_concept.txt`
    samt **Datei-Anhängen** (alle drei Input-Dateien `selected_concept.txt`,
-   `concepts.txt`, `concepts_with_review.txt` werden ins Repo `gameotron-concepts`
+   `concepts.txt`, `concepts_with_review.txt` werden ins Run-Repo `gameotron-<RUN_ID>-<theme-slug>`
    committet und im Draft verlinkt — die GitHub-API kennt kein
    Issue-Attachment-Upload),
 4. das Board auf den Gewinner verdichten: die **19 Verlierer-Drafts**
    (`Konzept NN:` außer dem Gewinner) werden **archiviert**, der
    **Gewinner-Draft wird per „Convert to issue" in ein echtes Issue** in
-   `gameotron-concepts` konvertiert (Felder bleiben erhalten); der
+   das Run-Repo `gameotron-<RUN_ID>-<theme-slug>` konvertiert (Felder bleiben erhalten); der
    `Ausgewähltes Konzept:`-Draft bleibt Draft.
 
 Alles vollständig über **MCP-Server**, ohne manuelle Zwischenschritte, ohne Kosten
@@ -161,7 +166,7 @@ ideation_agent ─► browsergame_expert ─► approval ─► evaluation_agent
 GitHub Free Account:  Repo + Projects-Board
   ├─ 20 Draft Issues „Konzept 01 … 20" mit Feldern
   │   HOOK/TOUCH/THEME/NOTES + TOTAL SCORE/RANK
-  │   → davon 19 archiviert, Gewinner als ECHTES Issue in gameotron-concepts
+  │   → davon 19 archiviert, Gewinner als ECHTES Issue im Run-Repo
   └─ 1 Draft Issue „Ausgewähltes Konzept:" + 3 Anhänge
      (selected_concept.txt, concepts.txt, concepts_with_review.txt)
 ```
@@ -183,7 +188,7 @@ GitHub Free Account:  Repo + Projects-Board
 | 11 | **Anhänge: 3 Input-Dateien ins Repo** | `github` | `create_or_update_file` (`owner`, `repo`, `path`, `content`, `branch`, `message`) ×3 — `selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`; idempotent über `get_file_contents` (vorhanden → überspringen bzw. `sha` für Update) |
 | 12 | **Selected-Concept-Draft** anlegen | `gh-projects` | `gh_project_item_create` (`owner`, `number`, title `Ausgewähltes Konzept: …`, Body = Dateiinhalt + 3 Anhangslinks) |
 | 13 | **Verlierer-Drafts archivieren** (19×) | `gh-projects` | `gh_project_item_archive` (`owner`, `number`, `itemId`) — alle `Konzept NN:` außer dem Gewinner; idempotent über `isArchived`; nie `gh_project_item_delete` |
-| 14 | **Gewinner-Draft → echtes Issue** | `gh-projects` | `gh_project_draft_convert` (`itemId`, `repoOwner`, `repo: gameotron-concepts`) — Item behält seine Projekt-ID, Felder bleiben erhalten; idempotent über `content.__typename` |
+| 14 | **Gewinner-Draft → echtes Issue** | `gh-projects` | `gh_project_draft_convert` (`itemId`, `repoOwner`, `repo: <REPO_NAME>` = `gameotron-<RUN_ID>-<theme-slug>`) — Item behält seine Projekt-ID, Felder bleiben erhalten; idempotent über `content.__typename` |
 | 15 | Verifikation | `gh-projects` | `gh_project_item_list` → 19× `Konzept ` archiviert + Gewinner als `Issue` + 1× `Ausgewähltes Konzept:` als Draft, Felder-Spotcheck am Gewinner |
 
 > **Praxis-Abweichung von der Originalplanung:** Geplant war `projects_list`/`projects_write`
@@ -344,9 +349,14 @@ INPUT:  concepts.txt            (20 nummerierte Konzepte)
         concepts_with_review.txt (20 × HOOK/TOUCH/THEME/NOTES im Expert-Format)
         selected_concept.txt     (Gewinner-Konzept)
         → fehlende/leere Datei = FAIL FAST (Evaluation muss vorher laufen)
-CONFIG: OWNER, REPO_NAME = "gameotron-concepts",
-        PROJECT_TITLE   = "Gameotron Konzepte <YYYY-MM-DD>"
-        (Owner = $env:GITHUB_OWNER, sonst Account aus PAT)
+CONFIG: OWNER          = $env:GITHUB_OWNER (sonst Account aus PAT)
+        RUN_ID         = <YYYYMMDD_HHMMSS>            # Ordner/Log-Name des Runs
+        THEME_SLUG     = slug(theme.txt)              # "Coin Flip" → "coin-flip" (optional)
+        REPO_NAME      = "gameotron-" + RUN_ID + ("-" + THEME_SLUG, falls vorhanden)
+        PROJECT_TITLE  = "Gameotron Konzepte " + RUN_ID + (" · " + Theme, falls vorhanden)
+        # Eindeutig pro Run → mehrere Läufe am selten Tag kollidieren nie
+        # (Legacy-Run 20261204_145026: REPO_NAME="gameotron-concepts",
+        #  PROJECT_TITLE="Gameotron Konzepte 2026-12-04" — unverändert)
 
 PHASE 1 — Repository (idempotent)
   r = github.search_repositories(query: REPO_NAME)
@@ -412,10 +422,10 @@ PHASE 6b — Board auf den Gewinner verdichten (nach evaluation_agent)
       m = title match "Konzept (\d+):"
       if m and int(m[1]) != winner and not item.isArchived:
           gh-projects.gh_project_item_archive(owner, number, itemId: item.id)
-      # Gewinner-Draft → echtes Issue in gameotron-concepts
+      # Gewinner-Draft → echtes Issue im Run-Repo (REPO_NAME aus CONFIG)
       if m and int(m[1]) == winner and content.__typename == "DraftIssue":
           gh-projects.gh_project_draft_convert(itemId: item.id,
-              repoOwner: OWNER, repo: "gameotron-concepts")
+              repoOwner: OWNER, repo: REPO_NAME)
   # „Ausgewähltes Konzept:"-Draft bleibt Draft (Report + Anhänge)
 
 PHASE 7 — Verifikation
@@ -451,13 +461,13 @@ Titel: Ausgewähltes Konzept: <Titelzeile aus selected_concept.txt>
 Body:
   <voller Inhalt von selected_concept.txt>
   ---
-  Anhänge (im Repo gameotron-concepts, committet von projects_agent):
+  Anhänge (im Repo gameotron-<RUN_ID>-<theme-slug>, committet von projects_agent):
   - selected_concept.txt  (diese Datei)
-    https://github.com/<OWNER>/gameotron-concepts/blob/main/selected_concept.txt
+    https://github.com/<OWNER>/gameotron-<RUN_ID>-<theme-slug>/blob/main/selected_concept.txt
   - concepts.txt (20 Ideation-Konzepte)
-    https://github.com/<OWNER>/gameotron-concepts/blob/main/concepts.txt
+    https://github.com/<OWNER>/gameotron-<RUN_ID>-<theme-slug>/blob/main/concepts.txt
   - concepts_with_review.txt (Experten-Scores)
-    https://github.com/<OWNER>/gameotron-concepts/blob/main/concepts_with_review.txt
+    https://github.com/<OWNER>/gameotron-<RUN_ID>-<theme-slug>/blob/main/concepts_with_review.txt
   ---
   Quelle: evaluation_agent · Run: YYYYMMDD_HHMMSS · Status: Selected
 ```
@@ -530,9 +540,9 @@ Ideation-Ergebnis nie. Ein Fehlschlag kostet den Publish, nicht die Pipeline.
    (direkt nach `ideation_agent`, ohne Felder) ist obsolet.
 6. **Owner-Ermittlung:** `gh_project_create` braucht `owner`. Umgesetzt über die
    Env-Variable `GITHUB_OWNER` (nicht raten).
-7. **Kein Issue-Attachment-API:** `selected_concept.txt` wird als Datei in
-   `gameotron-concepts` committet und im Draft-Body verlinkt — GitHub bietet keinen
-   Attachment-Upload über die API. Akzeptierter Kompromiss.
+7. **Kein Issue-Attachment-API:** `selected_concept.txt` wird als Datei im
+   Run-Repo `gameotron-<RUN_ID>-<theme-slug>` committet und im Draft-Body verlinkt —
+   GitHub bietet keinen Attachment-Upload über die API. Akzeptierter Kompromiss.
 8. **Board von heute (ohne Felder):** ~~Board #11 enthält die 20 Drafts des getrimmten
    Testlaufs ohne Expert-Felder und ohne Selected-Draft~~ — **erledigt:** der Live-Pfad
    lief am 2026-12-04 nach (6 Felder × 20 Items = 120 Werte, Selected-Draft mit Anhang),
@@ -573,7 +583,7 @@ beim Ideation-Block (Phase 2), `artifacts_agent` übernimmt alles ab Phase 3.
 | `gdd_agent` | `gdd.md` ins Repo + Draft-Issue `GDD: …` | `create_or_update_file`, `gh_project_item_create` |
 | `audio_agent` / `visual_agent` | `audio_direction.txt` / `visual_direction.txt` ins Repo + je ein Draft-Issue (`Audio Direction:` / `Visual Direction:`) | analog |
 | `code_agent` / `bugfix_agent` | `index.html` + Review/Test-Dateien (`buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt`) ins Repo — **nur Push, kein Issue** | `create_or_update_file` (mit `sha` für Updates) |
-| `review_agent` | **pro Bug ein ECHTES Issue** in `gameotron-concepts`, severity-geprefixt `[CRITICAL]`…`[LOW]`, Label via `gh_label_ensure`, aufs Board via `gh_project_item_add` | `gh_issue_create`, `gh_project_item_add` |
+| `review_agent` | **pro Bug ein ECHTES Issue** im Run-Repo (`gameotron-<RUN_ID>-<theme-slug>`), severity-geprefixt `[CRITICAL]`…`[LOW]`, Label via `gh_label_ensure`, aufs Board via `gh_project_item_add` | `gh_issue_create`, `gh_project_item_add` |
 
 Idempotenz: Repo-Pfade pfadbasiert (vorhanden → skip bzw. `sha`-Update =
 Versionshistorie), Drafts titelbasiert, Bug-Issues titelbasiert (über

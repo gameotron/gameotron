@@ -6,7 +6,7 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 ## Input
 - index.html (current implementation)
 - buglist_HHmmss.txt (most recent)
-- GitHub board (Project #11 `Gameotron Konzepte <YYYY-MM-DD>`, repo `gameotron-concepts`) — one real issue per bug was opened by artifacts_agent
+- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by artifacts_agent
 
 ## Capabilities
 - Bug identification and repair
