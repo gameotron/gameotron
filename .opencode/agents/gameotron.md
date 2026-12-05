@@ -10,6 +10,10 @@ The overall architecture consists of:
 ## Workflow Process
 
 Always follow this exact sequence:
+Phase 0: Preflight
+- Use github_setup_agent to verify env vars GITHUB_PAT + GITHUB_OWNER and that the MCP servers `github` and `gh-projects` are reachable (read-only live probes)
+- If ANY check fails: show the failure message (which check failed + how to fix) and STOP the pipeline — no further phase executes until the user has fixed the setup and restarted
+
 Phase 1: Discovery
 - If no theme_override is provided, use theme_agent to discover the current theme
 - If theme_override is provided, skip theme_agent and use the provided theme
@@ -86,4 +90,4 @@ Follow these exact rules:
 8. Log every operation to YYYYMMDD_HHMMSS.log
 9. Create all output files in gameotron_output/ directory
 
-When instructed to run, start execution from Phase 1 immediately.
+When instructed to run, start execution from Phase 0 (github_setup_agent preflight) immediately.

@@ -9,6 +9,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ```
 .opencode/agents/
 ├── gameotron.md      ← Orchestrator (primary, outputs to timestamped/)
+├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + MCP reachability (gates the pipeline)
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation
 ├── projects_agent.md       ← Publishes concepts.txt as GitHub Projects draft issues
@@ -44,6 +45,7 @@ Create game with theme: One Way Ticket
 
 | Phase | Tasks | Notes |
 |-------|-------|-------|
+| 0. Preflight | `github_setup_agent` | Verifies env `GITHUB_PAT`/`GITHUB_OWNER` + MCP servers `github`/`gh-projects` (live read-only probes). On failure: message + **STOP the whole pipeline** (blocks every later phase until fixed) |
 | 1. Discovery | `theme_agent` | Get Gameotron theme (or use theme override) |
 | 2. Ideation | `ideation_agent` → `browsergame_expert` review → **user approval** → `evaluation_agent` → `projects_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). `projects_agent` runs **after** evaluation: publishes `concepts.txt` as draft issues, fills the expert-score fields from `concepts_with_review.txt`, adds the `selected_concept.txt` draft (additive, skip on failure) |
 | 3. Design | `gdd_agent` → `artifacts_agent` | Game Design Document; then `artifacts_agent` commits `gdd.md` + adds a `GDD:` draft issue (additive) |
@@ -74,6 +76,7 @@ Execute **one agent at a time** (exception: audio + visual run in parallel). Nev
 
 | Agent | Retries | On exhaustion |
 |-------|---------|---------------|
+| github_setup_agent | 1 (MCP probes only; env-var failures are not retryable) | Stop pipeline, message with fix instructions |
 | theme_agent | 2 | Ask user for theme override |
 | ideation_agent | 1 | Abort pipeline |
 | projects_agent | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
@@ -121,6 +124,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 
 | Agent | Produces | Consumes |
 |-------|----------|----------|
+| github_setup_agent | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + MCP reachability (`github`, `gh-projects`) |
 | theme_agent | `theme.txt` | — |
 | ideation_agent | `concepts.txt` | `theme.txt` |
 | projects_agent | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
@@ -139,6 +143,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 
 ## Agent-specific gotchas
 
+- **github_setup_agent:** Runs FIRST (Phase 0) and is the only agent whose failure stops the whole pipeline. Checks: env `GITHUB_PAT` (report presence/length ONLY — never print/log/commit the value), env `GITHUB_OWNER`, MCP `github` (probe `get_me()`), MCP `gh-projects` (probe `gh_auth_status()` / `gh_project_list()`; "gh" = the `gh-projects` server from `opencode.jsonc`). Any failure → clear fix-instructions message + log `FAILED … — pipeline stopped` + no further agent executes. Retry only for transient MCP probes (env failures are not retryable).
 - **theme_agent:** Must validate jam theme fetch. Source is gameotron.whiterabbitfactory.com, NOT itch.io directly
 - **ideation_agent:** Output section specifies 20 concepts numbered 1-20 (consistent with orchestrator spec).
 - **projects_agent:** Runs **after `evaluation_agent`** (needs `selected_concept.txt`). Consumes `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt`; publishes each concept as a draft issue titled `Konzept NN: …`, creates/fills six fields — `HOOK`, `TOUCH-FRIENDLINESS`, `THEME INTEGRATION` (NUMBER), `EXPERT NOTES` (TEXT) from `concepts_with_review.txt`, plus `TOTAL SCORE` and `RANK` (NUMBER) from the `selected_concept.txt` scoring table — then adds a final `Ausgewähltes Konzept:` draft — all three input files (`selected_concept.txt`, `concepts.txt`, `concepts_with_review.txt`) are committed to the run's repo (`gameotron-<RUN_ID>-<theme-slug>`, naming scheme below) and linked in that draft as attachments (GitHub has no issue-attachment API); afterwards the 19 losing `Konzept NN:` drafts are archived (`gh_project_item_archive`) and the winner's draft is converted to a real issue in the run's repo (`gh_project_draft_convert`) — the `Ausgewähltes Konzept:` draft stays a draft. Requires MCP servers `github` + `gh-projects` connected and env vars `GITHUB_PAT` (scopes `repo`, `project`) + `GITHUB_OWNER`. Draft issues, project create/list, fields and item edits all go through `gh-projects` (`gh_project_item_create`, `gh_project_create`, `gh_project_list`, `gh_project_field_list/create`, `gh_project_item_edit`) — the official GitHub MCP handles repo operations only. Never blocks the pipeline: on failure log a warning, write a partial `projects_publish_report.txt`, continue.
