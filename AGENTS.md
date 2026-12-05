@@ -140,7 +140,7 @@ Agents don't share state — orchestrator must explicitly pass file contents bet
 | visual_agent | `visual_direction.txt` | `gdd.md` |
 | code_agent | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
 | review_agent | `buglist_HHmmss.txt` | `index.html` |
-| puppeteer_agent | `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt` | `index.html` (+ `testcases.txt` if exists) |
+| puppeteer_agent | `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt` | `index.html` + optional `testcases.txt` (written by the **user/orchestrator** into `gameotron_output/<RUN_ID>/` before Phase 5 — this agent only reads it; format in `puppeteer_agent.md`. Missing file = skip, not an error) |
 | bugfix_agent | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` |
 | juice_agent | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (both pushed to the run's repo) + one GitHub issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
 | deployment_agent | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt` (all pushed to the run's repo) + one GitHub issue per action (created at agent start, In Progress → Done per action) | `index.html` |

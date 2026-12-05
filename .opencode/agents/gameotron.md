@@ -44,6 +44,7 @@ Phase 4: Concept Development
 
 Phase 5: Implementation
 - Use code_agent to implement the game as a single index.html file with touch + mouse controls
+- Optional: if the user supplied custom test scenarios, make sure `testcases.txt` sits in the run folder before testing starts — puppeteer_agent executes it in addition to its built-in checks (format: see puppeteer_agent.md); without the file testing simply runs the built-in checks
 - Use artifacts_agent to commit index.html to the run's repo (per naming scheme; additive, never blocks the pipeline)
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * Use review_agent for static code analysis

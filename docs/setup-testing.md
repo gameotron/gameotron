@@ -70,3 +70,18 @@ Prints `OK Chrome/…` on success.
   retry policy handle it — the pipeline does not abort.
 * The agent must never modify `index.html`; it only reads it and writes the two
   report files into the run folder.
+
+## Optional: custom scenarios (`testcases.txt`)
+
+If you want specific behaviour verified, put a `testcases.txt` into the run
+folder (`gameotron_output/<RUN_ID>/`) before Phase 5 starts:
+
+```
+Title screen shows Start | EXPECT: Start button visible | EXPECT: no console error
+Open pause menu, toggle music, resume | EXPECT: music stays off after resume
+```
+
+The agent runs these in addition to its built-in checks and appends a
+`CUSTOM TEST CASES` section (PASS / FAIL / BLOCKED) to `test_report_HHmmss.txt`.
+No file = no custom tests, the built-in checks still run. Full format:
+`puppeteer_agent.md` → „Custom test cases".

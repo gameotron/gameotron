@@ -105,6 +105,10 @@ Every generated game goes through validation cycles that include:
 * Issue detection
 * Automated bug fixing
 
+You can supply your own scenarios: drop a `testcases.txt` into the run folder
+before Phase 5 and the runtime test pass executes them on top of its built-in
+checks (format: see `puppeteer_agent.md`).
+
 The process repeats until major issues are resolved or review limits are reached.
 
 ### Prepare for Deployment
