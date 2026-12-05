@@ -27,7 +27,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── deployment_agent.md     ← itch.io upload via Butler
 ```
 
-- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config and no secrets (env references only). **Note:** the `gh-projects` command path must be adapted to your local install — see `docs/setup-github.md`
+- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config, no secrets and **no machine paths** (only `{env:GITHUB_PAT}` and `{env:GH_PROJECTS_SERVER}` placeholders). `GH_PROJECTS_SERVER` points at the locally installed `gh-projects-mcp/server.mjs` — install + set it per `docs/setup-github.md` (Part D1/D2); Phase 0 fails with a clear message if it is missing
 - **No npm/node/bun in this repo** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock`. Node.js is still a runtime prerequisite (it runs the `gh-projects` MCP server and Puppeteer) — see `docs/setup.md`
 - **`trijam_gamedev.md` is a legacy orchestrator**, moved to `docs/legacy/trijam_gamedev.md` (no longer registered as an agent). Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
 

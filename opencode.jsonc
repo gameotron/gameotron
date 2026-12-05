@@ -5,14 +5,21 @@
   // bugfix_agent, juice_agent, deployment_agent) and by the Phase 0 preflight
   // (github_setup_agent). Full setup guide: docs/setup-github.md
   //
-  // Both servers read the GitHub token from the environment only — no secrets
+  // Both servers read their credentials from the environment only — no secrets
   // are stored in this file. See docs/setup-github.md for creating GITHUB_PAT
   // (classic token, scopes: repo + project) and GITHUB_OWNER.
   //
-  // IMPORTANT: "command" below points to the gh-projects MCP server server.mjs.
-  // The path is machine-specific — after cloning this repo, change it to YOUR
-  // local install location (instructions: docs/setup-github.md → "Install the
-  // gh-projects MCP server").
+  // "gh-projects" is a local Node server. Its location is NOT hardcoded here:
+  // set the environment variable GH_PROJECTS_SERVER to the full path of
+  // server.mjs (docs/setup-github.md → Part D1/D2), e.g.
+  //     Windows (PowerShell):
+  //       [Environment]::SetEnvironmentVariable('GH_PROJECTS_SERVER',
+  //           'C:/Users/<YOU>/.opencode/tools/gh-projects-mcp/server.mjs', 'User')
+  //     macOS/Linux (shell):
+  //       export GH_PROJECTS_SERVER="$HOME/.opencode/tools/gh-projects-mcp/server.mjs"
+  // If the variable is unset, OpenCode substitutes an empty string, the server
+  // cannot start, and github_setup_agent (Phase 0) reports "MCP gh-projects:
+  // NOT REACHABLE" and stops the pipeline — it never fails silently.
   // ---------------------------------------------------------------------------
   "mcp": {
     "servers": {
@@ -28,7 +35,7 @@
         "type": "local",
         "command": [
           "node",
-          "C:/Users/<YOU>/.opencode/tools/gh-projects-mcp/server.mjs"
+          "{env:GH_PROJECTS_SERVER}"
         ],
         "environment": {
           "GH_PROJECTS_TOKEN": "{env:GITHUB_PAT}"

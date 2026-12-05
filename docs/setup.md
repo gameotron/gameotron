@@ -20,7 +20,8 @@ German versions of the original guides are kept in [`docs/de/`](de/)
 | Requirement | Needed for | Notes |
 |---|---|---|
 | **OpenCode V2** (desktop app or CLI) | running the agents | The repo uses the V2 config schema (`https://opencode.ai/config.json`) and V2 agent frontmatter (`mode`, `description`). V1 will not load the agents correctly. |
-| **Node.js 20 LTS or newer** | `gh-projects` MCP server, Puppeteer | Check with `node --version`. |
+| **Node.js 20 LTS or newer** | `gh-projects` MCP server, Puppeteer | Check with `node --version`. The server itself is cloned from `https://github.com/EMBLEM-NLP/gh-projects-mcp` and pinned (see [docs/setup-github.md](setup-github.md) D1). |
+| **`GH_PROJECTS_SERVER` env var** | locating the `gh-projects` MCP server | points `opencode.jsonc` at `server.mjs` — no path is stored in the repo ([docs/setup-github.md](setup-github.md) D2) |
 | **A GitHub account** | Phase 0 preflight, all publishing phases | Free plan is enough. |
 | **Git** | cloning this repo, run artifacts | `git --version` |
 | **Python or another static file server** (optional) | playing a generated game locally | `index.html` also opens directly in the browser. |
@@ -92,7 +93,7 @@ Runs write to `gameotron_output/<YYYYMMDD_HHMMSS>/` with a matching log file.
 |---|---|
 | Phase 0 reports `GITHUB_PAT: MISSING` | [docs/setup-github.md](setup-github.md), Part B/C |
 | MCP server `github` shows 401 | Token expired or wrong scopes → recreate with `repo` + `project` |
-| MCP server `gh-projects` fails to start | Wrong `command` path in `opencode.jsonc`, or Node.js missing → [docs/setup-github.md](setup-github.md) |
+| MCP server `gh-projects` fails to start | `GH_PROJECTS_SERVER` unset/pointing at a missing file, clone or `npm install` incomplete, or Node.js missing → [docs/setup-github.md](setup-github.md) D1–D3 |
 | `gh_project_create` fails (owner) | `GITHUB_OWNER` empty/wrong → re-run Part A/C |
 | Server not connected in `/mcps` | Reload config (`/reload`) or restart OpenCode |
 | Puppeteer cannot launch a browser | [docs/setup-testing.md](setup-testing.md) |

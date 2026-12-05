@@ -217,8 +217,8 @@ cd gameotron
 ### 3. Configure GitHub + MCP servers
 
 Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
-`GITHUB_OWNER`, install the `gh-projects` MCP server and point `opencode.jsonc`
-at it. Phase 0 fails without this.
+`GITHUB_OWNER`, clone + pin the `gh-projects` MCP server and set
+`GH_PROJECTS_SERVER` to its `server.mjs`. Phase 0 fails without this.
 
 ### 4. Add the Project to OpenCode
 
