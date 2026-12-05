@@ -357,3 +357,9 @@ GAMEOTRON focuses on transforming ideas and concepts into playable experiences t
 
 This project is licensed under the PolyForm Noncommercial License 1.0.0 — see [LICENSE.md](LICENSE.md) for details.
 
+---
+
+## Lessons learned
+
+Incidents from real runs are recorded in [docs/lessons-learned.md](docs/lessons-learned.md) — currently the one-off run-folder data loss of run `20261205_060731`, which was fully recovered from the GitHub mirror, together with suggestions for a future safeguard.
+
