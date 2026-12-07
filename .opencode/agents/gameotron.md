@@ -50,7 +50,7 @@ Phase 5: Implementation
   * Use review_agent for static code analysis
   * Use puppeteer_agent for runtime testing — pass gdd.md (spec) + index.html; it regenerates `testcases.txt` (full test plan) and writes `test_report_HHmmss.txt` with a 1:1 result per plan line
   * Use artifacts_agent to commit the test plan and review/test files (testcases.txt, buglist_*.txt, runtime_errors_*.txt, test_report_*.txt) and to open one real severity-labeled issue per bug from the buglist on the board (additive, never blocks the pipeline)
-  * Use bugfix_agent to fix any issues found — strictly per issue: it sets that issue's board Status to **In Progress** at the moment work on it actually begins and to **Done** after its fix is complete (never batch-sets statuses upfront)
+  * Use bugfix_agent to fix any issues found — it receives the COMBINED buglist (review + runtime), appends a `FIXED BUGS:` section and never rewrites `index.html` wholesale — strictly per issue: it sets that issue's board Status to **In Progress** at the moment work on it actually begins and to **Done** after its fix is complete (never batch-sets statuses upfront)
   * Use artifacts_agent again to push the updated index.html (additive, never blocks the pipeline)
 
 Phase 5.5: Polish
@@ -93,10 +93,69 @@ Follow these exact rules:
 2. Wait for that agent's complete response before proceeding
 3. Show the user approval gate ONLY when `approval_override` was requested (default: no approval gate)
 4. Follow the exact phase order without deviation
-5. Re-run failed agent tasks according to retry policy in AGENTS.md
+5. Re-run failed agent tasks according to the Retry policy table below
 6. Abort pipeline only when retry policy mandates it
-7. Pass data between agents using the files specified in AGENTS.md
-8. Log every operation to YYYYMMDD_HHMMSS.log
+7. Pass data between agents explicitly using the Data flow table below
+8. Log every operation to YYYYMMDD_HHMMSS.log (see Logging below)
 9. Create all output files in gameotron_output/ directory
 
 When instructed to run, start execution from Phase 0 (github_setup_agent preflight) immediately.
+
+## Retry policy
+
+| Agent | Retries | On exhaustion |
+|-------|---------|---------------|
+| github_setup_agent | 1 (MCP probes only; env-var failures are not retryable) | Stop pipeline, message with fix instructions |
+| theme_agent | 2 | Ask user for theme override |
+| ideation_agent | 1 | Abort pipeline |
+| projects_agent | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
+| artifacts_agent | 1 | Proceed with warnings (publish is additive; run artifacts stay valid) |
+| evaluation_agent | 1 | Abort pipeline |
+| gdd_agent | 0 | Abort immediately |
+| code_agent | 0 | Abort immediately |
+| review_agent | 1 | Abort pipeline |
+| puppeteer_agent | 1 | Skip testing |
+| bugfix_agent | 1 | Proceed with warnings |
+| juice_agent | 1 | Skip juice pass, proceed to deployment |
+| deployment_agent | 2 | Skip upload |
+
+## Theme discovery
+
+1. Fetch `http://gameotron.whiterabbitfactory.com/theme.html` → parse theme after "The THEME is:" until linebreak, trimmed
+2. **Validation (critical):** fetch up to 3 times; all parses must be non-empty and identical. On failure/inconsistency after retries → ask user for theme override
+3. **Override syntax:** `"with theme: X"`, `"theme: X"`, or `"Create game with theme: X"` — skips theme_agent, pass the theme directly to ideation_agent
+
+## Data flow
+
+Agents don't share state — you must explicitly pass file contents between phases:
+
+| Agent | Produces | Consumes |
+|-------|----------|----------|
+| github_setup_agent | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + MCP reachability (`github`, `gh-projects`) |
+| theme_agent | `theme.txt` | — |
+| ideation_agent | `concepts.txt` | `theme.txt` |
+| projects_agent | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
+| artifacts_agent | `artifacts_publish_report.txt` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `testcases.txt` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` (whichever exist in the run folder) |
+| browsergame_expert | `concepts_with_review.txt` | `concepts.txt` |
+| evaluation_agent | `selected_concept.txt` | `concepts.txt` + `concepts_with_review.txt` |
+| gdd_agent | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
+| audio_agent | `audio_direction.txt` | `gdd.md` |
+| visual_agent | `visual_direction.txt` | `gdd.md` |
+| code_agent | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
+| review_agent | `buglist_HHmmss.txt` | `index.html` |
+| puppeteer_agent | `testcases.txt` (auto-generated complete test plan, regenerated each cycle), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt` | `index.html` + `gdd.md` (spec = oracle for the GDD section of the plan; format/derivation rules in `puppeteer_agent.md`. No user-supplied test file exists — every test is documented as one plan line) |
+| bugfix_agent | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` |
+| juice_agent | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (both pushed to the run's repo) + one GitHub issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
+| deployment_agent | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt` (all pushed to the run's repo) + one GitHub issue per action (created at agent start, In Progress → Done per action) | `index.html` |
+
+## Logging
+
+- Create the folder at run start: `gameotron_output/YYYYMMDD_HHMMSS/`
+- Log file: `YYYYMMDD_HHMMSS.log` in that folder — new file each run (never append)
+- Log every operation with `[HHmmss]` timestamps: phase transitions, agent execution, decisions, data passing, token usage, errors, game-specific results (theme, scores, review cycle, juice status, deployment result)
+
+## Common mistakes
+
+1. **Missing data passing:** you must explicitly pass outputs between dependent tasks (Data flow table above)
+2. **PowerShell `&&`:** Not supported — use `; cmd1; if ($?) { cmd2 }` for chaining
+3. **Wrong output paths:** Folder and logfile use `YYYYMMDD_HHMMSS`; buglists use `HHmmss` suffix only

@@ -237,7 +237,7 @@ Derived by projects_agent at the start and used by ALL later GitHub-touching age
   field values are overwritten with the same values (no-op), already-archived
   items are skipped (`isArchived`) and an already-converted winner is skipped
   (`content.__typename === "Issue"`)
-- Retry once per AGENTS.md retry policy; on exhaustion: proceed with warnings
+- Retry once per the orchestrator's retry policy (`gameotron.md`); on exhaustion: proceed with warnings
 
 ## Gotchas
 - Never hardcode credentials — only `$env:GITHUB_PAT` / `$env:GITHUB_OWNER`

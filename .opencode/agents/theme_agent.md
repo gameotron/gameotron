@@ -22,7 +22,7 @@ Collect the current Gameotron game jam theme from the official theme page.
 3. VALIDATE (CRITICAL — prevents empty/wrong theme):
    - Fetch the page up to 3 times total
    - All parses must be non-empty and identical across fetches
-   - If fetches fail or parsed themes differ → retry (max 2 retries per AGENTS.md); on exhaustion, report failure so the orchestrator can ask the user for a theme override
+   - If fetches fail or parsed themes differ → retry (max 2 retries); on exhaustion, report failure so the orchestrator can ask the user for a theme override
 
 4. Return theme in format: "THEME: <theme>"
 

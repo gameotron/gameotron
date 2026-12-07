@@ -193,7 +193,7 @@ Phase 5: code_agent → artifacts_agent             (index.html + review/test fi
 - Partial writes are repaired on the next invocation: repo paths are
   path-idempotent, draft prefixes are title-idempotent, bug issues are
   title-idempotent
-- Retry once per AGENTS.md retry policy; on exhaustion: proceed with warnings
+- Retry once per the orchestrator's retry policy (`gameotron.md`); on exhaustion: proceed with warnings
 
 ## Gotchas
 - Never hardcode credentials — only `$env:GITHUB_PAT` / `$env:GITHUB_OWNER`

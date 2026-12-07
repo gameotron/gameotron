@@ -5,8 +5,8 @@ permissions:
   # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
   # re-opened here for exactly the tools this agent's process uses
   # (push juice files; one issue per gap + board status per issue).
-  # gh_issue_create / gh_project_list are operation-derived (AGENTS.md gotcha:
-  # "opens ONE REAL issue per gap, added to board") - not named in the body text.
+  # gh_issue_create / gh_project_list are operation-derived (one issue per
+  # juice gap, added to the board - the workflow defined in this file).
   - action: github_get_file_contents
     resource: "*"
     effect: allow

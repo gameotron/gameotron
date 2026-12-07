@@ -101,7 +101,7 @@ If ANY check (1–4) fails, the agent must:
 
 ## Failure policy
 - **All checks must PASS** → pipeline continues with Phase 1
-- Transient MCP probe failure → retry ONCE (AGENTS.md retry policy), then STOP
+- Transient MCP probe failure → retry ONCE (orchestrator retry policy: 1 retry), then STOP
 - Missing/empty env vars → **NOT retryable** (a retry cannot fix them) → message + STOP immediately
 - This is the only agent whose failure intentionally blocks the whole pipeline;
   all publishing agents (projects/artifacts) are additive and non-blocking by contrast

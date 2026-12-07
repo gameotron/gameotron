@@ -1,7 +1,7 @@
 # Setup: runtime testing (Puppeteer / Chromium)
 
 Used by **`puppeteer_agent`** in Phase 5 (runs in parallel with `review_agent`).
-If this is not set up, the retry policy in `AGENTS.md` applies:
+If this is not set up, the pipeline retry policy applies (`.opencode/agents/gameotron.md`):
 `puppeteer_agent` → 1 retry → **skip testing** and continue the pipeline
 (static review by `review_agent` still runs).
 
