@@ -10,6 +10,28 @@ The primary goal is simple:
 
 ---
 
+## Which version?
+
+This repository offers two variants — pick your download accordingly:
+
+* **`main` — classic version, currently the recommended one.**
+  Stable, battle-tested pipeline. Download it as [Release v1.0.0](https://github.com/gameotron/gameotron/releases/tag/v1.0.0)
+  (or the ZIP of the `main` branch). If you just want to use GAMEOTRON, start here.
+* **`gameotron-with-github-mcp` — the new variant** (this branch, pre-release
+  [v1.1.0](https://github.com/gameotron/gameotron/releases)): reworked setup for
+  the GitHub Projects MCP server (location via `GH_PROJECTS_SERVER` environment
+  variable, no machine paths in the config), English documentation under
+  `docs/`, YAML frontmatter for all agents, optional approval gate
+  (`approval_override`), per-run board IDs resolved dynamically instead of
+  hardcoded ones, run artifacts kept out of the repo, and an auto-generated
+  `testcases.txt` test plan that documents every test performed.
+
+`v1.0.0 remains the recommended version.` The new variant is available for
+anyone who wants to try it — see the [Releases page](https://github.com/gameotron/gameotron/releases)
+for both downloads.
+
+---
+
 ## Why GAMEOTRON?
 
 Most game ideas never become playable.
