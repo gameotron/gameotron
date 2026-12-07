@@ -42,5 +42,22 @@
         }
       }
     }
-  }
+  },
+  // ---------------------------------------------------------------------------
+  // MCP tool exposure: DENY all GitHub tools globally. Each GitHub-touching
+  // agent re-allows exactly the tools it uses via `permissions:` in its own
+  // frontmatter (rule order: base policy < these global rules < agent rules;
+  // the LAST matching rule wins, so agent allows beat this deny).
+  // Effect: agents with no GitHub work (orchestrator, gdd, code, review,
+  // puppeteer, audio, visual, theme, ideation, evaluation, browsergame_expert)
+  // carry zero GitHub tool definitions in their context; the six publishing
+  // agents carry only their own 3-14 tools instead of all 89.
+  // If an agent needs a NEW GitHub tool: add an allow rule to THAT agent's
+  // frontmatter — otherwise the call is permission-denied. Full analysis:
+  // mcp_tool_optimization_01.txt (outside the repo).
+  // ---------------------------------------------------------------------------
+  "permissions": [
+    { "action": "github_*", "resource": "*", "effect": "deny" },
+    { "action": "gh-projects_*", "resource": "*", "effect": "deny" }
+  ]
 }

@@ -1,6 +1,19 @@
 ---
 mode: subagent
 description: "Preflight (Phase 0): verifies GITHUB_PAT / GITHUB_OWNER and MCP reachability; stops the pipeline on failure"
+permissions:
+  # MCP allowlist: opencode.jsonc denies github_* / gh-projects_* globally,
+  # agent rules are applied last (last match wins) -> these re-allow exactly
+  # the read-only probes this agent runs. Do not widen without need.
+  - action: github_get_me
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_auth_status
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
 ---
 
 # GitHub Setup Agent — Preflight Check

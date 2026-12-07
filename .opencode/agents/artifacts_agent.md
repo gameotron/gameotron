@@ -1,6 +1,52 @@
 ---
 mode: subagent
 description: "Commits run artifacts to the run repo and mirrors them as drafts / issues on the run board (never blocking)"
+permissions:
+  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
+  # re-opened here for exactly the tools this agent's process uses (repo
+  # create/push, draft issues, real severity issues incl. close/edit).
+  - action: github_search_repositories
+    resource: "*"
+    effect: allow
+  - action: github_create_repository
+    resource: "*"
+    effect: allow
+  - action: github_get_file_contents
+    resource: "*"
+    effect: allow
+  - action: github_create_or_update_file
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_add
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_label_ensure
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_close
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_edit
+    resource: "*"
+    effect: allow
 ---
 
 # Artifacts Agent

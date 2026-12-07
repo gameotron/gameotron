@@ -1,6 +1,38 @@
 ---
 mode: subagent
 description: "Prepares and uploads the game to itch.io with the Butler CLI (only after explicit user confirmation)"
+permissions:
+  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
+  # re-opened here for exactly the tools this agent's process uses
+  # (push deployment files; one issue per action + board status per action).
+  # gh_issue_create / gh_project_list are operation-derived (AGENTS.md gotcha).
+  - action: github_get_file_contents
+    resource: "*"
+    effect: allow
+  - action: github_create_or_update_file
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_label_ensure
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_field_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_add
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_edit
+    resource: "*"
+    effect: allow
 ---
 
 # Deployment Agent

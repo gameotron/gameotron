@@ -1,6 +1,53 @@
 ---
 mode: subagent
 description: "Publishes the concepts and scores as GitHub Projects draft issues and commits the input files to the run repo"
+permissions:
+  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
+  # re-opened here for exactly the tools this agent's process uses (repo
+  # create/push + full board lifecycle incl. draft convert/archive).
+  # gh_project_item_delete stays denied on purpose (delete is forbidden, archive only).
+  - action: github_search_repositories
+    resource: "*"
+    effect: allow
+  - action: github_create_repository
+    resource: "*"
+    effect: allow
+  - action: github_get_file_contents
+    resource: "*"
+    effect: allow
+  - action: github_create_or_update_file
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_field_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_field_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_edit
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_draft_edit
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_archive
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_draft_convert
+    resource: "*"
+    effect: allow
 ---
 
 # Projects Agent

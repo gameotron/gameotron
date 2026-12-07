@@ -1,6 +1,39 @@
 ---
 mode: subagent
 description: "Adds game-feel polish (particles, screenshake, hit-stop, transitions) without breaking working code"
+permissions:
+  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
+  # re-opened here for exactly the tools this agent's process uses
+  # (push juice files; one issue per gap + board status per issue).
+  # gh_issue_create / gh_project_list are operation-derived (AGENTS.md gotcha:
+  # "opens ONE REAL issue per gap, added to board") - not named in the body text.
+  - action: github_get_file_contents
+    resource: "*"
+    effect: allow
+  - action: github_create_or_update_file
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_issue_create
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_label_ensure
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_field_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_add
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_edit
+    resource: "*"
+    effect: allow
 ---
 
 # Juice Agent — Game Feel & Polish

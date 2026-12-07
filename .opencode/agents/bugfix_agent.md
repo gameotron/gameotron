@@ -1,6 +1,22 @@
 ---
 mode: subagent
 description: "Fixes listed bugs in index.html with minimal surgical changes and appends fix summaries to the buglist"
+permissions:
+  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
+  # re-opened here for exactly the tools this agent's process uses
+  # (resolve board/field/option IDs fresh, flip Status In Progress -> Done).
+  - action: gh-projects_gh_project_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_field_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_list
+    resource: "*"
+    effect: allow
+  - action: gh-projects_gh_project_item_edit
+    resource: "*"
+    effect: allow
 ---
 
 # Bug Fixing Agent
