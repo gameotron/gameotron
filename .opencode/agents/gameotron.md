@@ -104,6 +104,10 @@ YOURSELF directly in this session and spawn only four specialist subagents.
     work to a subagent — the subagent reads what it needs itself.
   * Never paste full agent outputs or file contents into this conversation;
     summarize results and reference the file path (log lines stay short).
+  * Every subagent invocation carries the instruction: **"final report max
+    10 lines — result line + file paths only, details stay in the output
+    files"** (keeps this session's context lean; it was 285k/request in the
+    measured run).
   * For `bugfix_agent`: invoke it with **max 10 open bugs per call** (fresh
     context per batch), never the whole buglist at once.
   * For `puppeteer_agent`: it must reuse the previous cycle's harness and is

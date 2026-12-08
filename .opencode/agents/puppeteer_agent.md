@@ -64,6 +64,14 @@ Derived from `gdd.md` (the spec is the oracle):
 - No silent skipping: a case that cannot be executed is marked `BLOCKED`, never removed, never `PASS`.
 - If generation itself is impossible (no `gdd.md`), generate the STANDARD section alone and note the missing GDD as a `[HIGH]` bug in the buglist (add to `runtime_errors_HHmmss.txt`).
 
+## Verification scope (top5 Nachtrag B — GDD wins over test arithmetic)
+- When a plan line's `EXPECT:` contradicts `gdd.md` (scoring math, timings,
+  distances — happened with test 50 vs. GDD §3a in run 20261207_232809),
+  the GDD wins: REWRITE the plan line to match the spec BEFORE executing it.
+  Never fail the game for a test-side arithmetic error.
+- If a conflict cannot be resolved from the GDD text, mark the line
+  `BLOCKED` with the conflict noted — never `FAIL`.
+
 ## Capabilities
 - Auto-generates the complete test plan (`testcases.txt`) from spec + code
 - Puppeteer browser automation
@@ -110,3 +118,6 @@ test_report_HHmmss.txt with:
 - Grouped by section (STANDARD / GDD), mirroring the plan
 - A summary line `executed <n>/<total> tests (<n> PASS, <n> FAIL, <n> BLOCKED)`
 - Zero cases with missing gdd.md is an error, not an empty report
+- Final report to the orchestrator: max 10 lines — the executed n/total
+  summary + file paths. Details belong into the report files, not into
+  the report text.

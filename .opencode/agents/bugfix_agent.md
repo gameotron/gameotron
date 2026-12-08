@@ -45,6 +45,17 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
   the first read for bug N+1. Never spend a full round-trip per single MCP
   write.
 
+## Verification scope (top5 Nachtrag A — prevents duplicated test runs)
+- **No full test harness in this agent.** Runtime verification is
+  `puppeteer_agent`'s job in the NEXT cycle; running the whole harness per
+  batch costs tens of minutes and duplicate requests (it happened in run
+  20261207_232809).
+- Verify a fix with: syntax/parse check (e.g. `node --check`), a grep for
+  the touched code, and at most ONE targeted headless probe for the specific
+  behavior of the fixed bug (few seconds, no full plan).
+- If a fix cannot be verified that way, mark it "needs puppeteer re-test"
+  in the FIXED BUGS entry instead of building a test loop.
+
 ## Capabilities
 - Bug identification and repair
 - Targeted code modification
@@ -105,3 +116,6 @@ FIXED BUGS:
 - [SEVERITY] Description - RESOLVED via <brief_explanation> (GitHub issue: In Progress → Done)
 Unfixed bugs:
 - [UNFIXED] [SEVERITY] Description | Reason (GitHub issue status unchanged)
+Final report to the orchestrator: max 10 lines — fixed/unfixed counts + file
+paths (+ board status summary). Details belong into the buglist, not into
+the report.

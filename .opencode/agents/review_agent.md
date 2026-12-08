@@ -49,4 +49,6 @@ Perform static code review, identify bugs, and generate timestamped buglist file
 - Verify responsive layout on multiple viewport sizes
 
 ## Output
-For every issue found, create buglist entry. Save to buglist_HHmmss.txt
+For every issue found, create buglist entry. Save to buglist_HHmmss.txt.
+Final report to the orchestrator: max 10 lines — counts per severity + file
+path. Details belong into the buglist, not into the report.
