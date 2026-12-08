@@ -41,6 +41,19 @@ permissions:
 ## Role
 Analyze and surgically enhance game feel (juice) by adding particle systems, screen shake, hit-stop, animation easing, screen transitions, score popups, and visual/audio feedback to an existing `index.html`. Operates after the bugfix loop is clean, as the final polish pass before deployment.
 
+## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
+- **Batch MCP work:** create all gap issues + board additions in ONE execute
+  call (loop inside the call), never one round-trip per operation; same for
+  status writes wherever sequencing allows (issue independent writes together
+  in the same response).
+- **Hoist ID lookups:** resolve project/field/option IDs and the
+  title→itemId map ONCE per phase; status VALUES stay strictly per feature
+  (In Progress when implementation of that feature begins, Done when it
+  completes — never batch-set).
+- **Byte-exact pushes:** for file pushes get the `sha` first; for payloads
+  ≥ ~50 KB use the local-file-server + contents-API pattern described in
+  `artifacts_agent.md` instead of passing content through the tool argument.
+
 ## Input
 - `index.html` (fully functional, bug-free game)
 - `gdd.md` (for planned juice features from GDD specs)

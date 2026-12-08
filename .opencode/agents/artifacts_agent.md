@@ -74,15 +74,32 @@ operations, gh-projects-mcp for everything project-related). Publishing is
 additive and must never abort the pipeline.
 
 ## Position in pipeline
-Runs FOUR times (whenever invoked, it publishes whatever known artifacts exist
-and are not yet published — so a re-run is always safe):
+Executed INLINE by the orchestrator at publish checkpoints A-E (spec book —
+the orchestrator reads this file and follows it; no subagent spawn):
 
 ```
-Phase 3: gdd_agent  → artifacts_agent            (gdd.md)
-Phase 4: audio_agent + visual_agent → artifacts_agent   (audio_direction.txt, visual_direction.txt)
-Phase 5: code_agent → artifacts_agent             (index.html + review/test files)
-        [review_agent + puppeteer_agent → artifacts_agent (bug issues) → bugfix_agent] × N
+Checkpoint A (after Phase 4): gdd.md + audio_direction.txt + visual_direction.txt
+                              + 3 draft issues          (merged, was 2 runs)
+Checkpoint B (after code_agent): index.html
+Checkpoint C (BEFORE bugfix in each cycle): test/review files + ONE real
+                              issue per bug (bugfix needs them for statuses)
+Checkpoint D (once, after the last bugfix cycle): final index.html + all
+                              updated buglists          (was per cycle)
+Checkpoint E (after juice):   juiced index.html
 ```
+
+## Efficiency rules (measures 2/4/5)
+- **Batch everything:** issue creation, board additions, file commits → as few
+  `execute` calls as possible; loops inside one call, never one round-trip
+  per operation. Creating 29 issues costs ONE request, not thirty.
+- **Read-back only at the end:** verify byte-identity only for the LAST commit
+  of a checkpoint (re-fetch once), not after every single file.
+- **Large files (≥ ~50 KB, e.g. index.html):** do NOT put content into MCP
+  tool arguments (it transits the model context and costs tokens twice —
+  request + history). Transfer byte-exact outside the model: short-lived
+  local file server (e.g. PowerShell `HttpListener`) + `create_or_update_file`
+  against the contents API with the local URL, as used successfully in run
+  20261207_232809. Fallback for small files: normal tool call.
 
 ## Input
 - run folder `gameotron_output/<RUN_ID>/` — whatever exists of:

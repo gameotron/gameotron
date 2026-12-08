@@ -27,7 +27,23 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 ## Input
 - index.html (current implementation)
 - buglist_HHmmss.txt (most recent)
-- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by artifacts_agent
+- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by the publishing checkpoint
+
+## Context & batching rules (efficiency measures 1-5 — see gameotron.md)
+- **Invocations are batched:** the orchestrator hands you at most **10 bugs
+  per invocation** (fresh context each batch). Work through YOUR batch only.
+- **Context hygiene:** for each bug read only the relevant region of
+  `index.html` (grep / offset+limit) — never re-read the whole file; never
+  paste file contents into your report, reference line ranges instead.
+- **One-time ID resolution:** at batch start resolve projectId, Status
+  fieldId, option IDs (In Progress / Done) and the title→itemId map ONCE in
+  a single call (project list + field list + item list). Reuse them for the
+  whole batch; only re-resolve if an item is missing. (Status VALUES stay
+  strictly per issue as defined below — only the ID LOOKUPS are hoisted.)
+- **Batch tool calls:** whenever calls are independent, issue them in the
+  SAME response (parallel tool calls): e.g. `Done` for bug N together with
+  the first read for bug N+1. Never spend a full round-trip per single MCP
+  write.
 
 ## Capabilities
 - Bug identification and repair

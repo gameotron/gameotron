@@ -41,6 +41,17 @@ permissions:
 ## Role
 Prepare and upload the game to itch.io using Butler CLI, tracking every action as a GitHub issue.
 
+## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
+- **Batch MCP work:** create all action issues + board additions in ONE
+  execute call (loop inside the call), never one round-trip per operation;
+  issue independent status writes together in the same response.
+- **Hoist ID lookups:** resolve project/field/option IDs and the
+  title→itemId map ONCE per phase; status VALUES stay strictly per action
+  (In Progress when work on that action begins, Done when it completes —
+  never batch-set).
+- **Byte-exact pushes:** get `sha` before updates; for payloads ≥ ~50 KB use
+  the local-file-server + contents-API pattern from `artifacts_agent.md`.
+
 ## Input
 - Final index.html
 - Description text

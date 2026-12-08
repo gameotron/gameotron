@@ -74,6 +74,16 @@ additive and must never abort the pipeline.
 Phase 2, **last step — after `evaluation_agent`** (needs `selected_concept.txt`):
 `ideation_agent` → `browsergame_expert` → (optional user approval — only with `approval_override`) → `evaluation_agent` → **`projects_agent`**
 
+## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
+- **Batch MCP work:** the 20 draft creations, all field writes (120 values),
+  the archive loop and the draft conversion belong into ONE or two execute
+  calls with loops inside — never one model round-trip per operation.
+- **Hoist ID lookups:** resolve project/field IDs and the title→itemId map
+  ONCE; re-list items only to verify, not per item.
+- **Commits:** the three input files are small enough for normal tool calls,
+  but still commit them in a single batched call sequence; verify content
+  once at the end (read-back only for the last commit).
+
 ## Input
 - `concepts.txt` — 20 numbered concepts (from ideation_agent)
 - `concepts_with_review.txt` — expert scores in browsergame_expert output format (from browsergame_expert)

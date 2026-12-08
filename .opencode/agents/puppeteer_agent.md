@@ -71,6 +71,16 @@ Derived from `gdd.md` (the spec is the oracle):
 - Console log capture
 - 1:1 documented execution of every test plan line
 
+## Efficiency rules (top5 measure 4)
+- **Reuse the harness:** keep the test-runner script of the previous cycle
+  (same folder/pattern) and only adjust selectors/expectations for changed
+  features — do not rewrite the harness from scratch each cycle.
+- **Max 2 harness-debug iterations per cycle:** if the harness itself fails
+  twice, stop debugging, mark the affected plan lines `BLOCKED` with the
+  reason, report the state and continue with the lines that executed.
+- Batch shell/browser calls where independent (one request per test group,
+  not per test line).
+
 ## Process
 1. Generate `testcases.txt` from `gdd.md` + `index.html` (sections STANDARD + GDD per the rules above)
 2. Set up headless browser with Puppeteer
