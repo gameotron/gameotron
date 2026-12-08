@@ -159,3 +159,4 @@ Agents don't share state — you must explicitly pass file contents between phas
 1. **Missing data passing:** you must explicitly pass outputs between dependent tasks (Data flow table above)
 2. **PowerShell `&&`:** Not supported — use `; cmd1; if ($?) { cmd2 }` for chaining
 3. **Wrong output paths:** Folder and logfile use `YYYYMMDD_HHMMSS`; buglists use `HHmmss` suffix only
+4. **PowerShell `$env:` expansion in strings:** inside DOUBLE quotes `$env:VAR` is replaced by its value — a real incident wrote a live GitHub PAT into a report and the run log this way (twice, once by an agent, once by the orchestrator). For text that gets logged or reported, write it single-quoted (`'...$env:VAR...'`) or escape it in double quotes with a backtick (`` `$env:VAR ``). If a secret ever lands in a file anyway: scrub byte-level, scan everywhere, rotate the token
