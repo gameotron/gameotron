@@ -42,11 +42,55 @@ Perform static code review, identify bugs, and generate timestamped buglist file
 5. GAME FEEL CHECKS:
    - Particle system, screenshake, hit-stop, animation system functional?
 
+6. PROBE REUSE (not a rewrite):
+   - Run the existing `_review_probe.cjs` with `--cases all`; read
+     `review_probe_summary.json` (counts + delta vs. last cycle).
+   - Add new findings as case lines in `review_cases.txt` — edit the probe frame
+     only if a case genuinely needs a new capability, never to restart it.
+
 ## Critical Review Principles
 - Focus on functionality over aesthetics
-- Verify interaction mechanics actually work, not just state changes
+- Verify interaction mechanics actually work, not just state changes — as reusable probe cases, not per-cycle scripts
 - Check all control methods (touch + mouse, keyboard if applicable)
 - Verify responsive layout on multiple viewport sizes
+
+## Reusable probe (one script, cases as data)
+
+Interaction mechanics are verified with a **static probe script** that is written
+once per run and reused in every cycle — never recreated or rewritten per cycle.
+
+- **One file, no per-cycle suffixes:** `_review_probe.cjs` lives in the run
+  folder. Do not create `_review_probe_c2.cjs`, `_c3`, … — later cycles extend
+  the case list, not the script.
+- **Stable frame (written once):** load `index.html`, extract the inline
+  `<script>`, stub `requestAnimationFrame`, canvas, `localStorage` and audio,
+  expose game state/functions, run the requested cases, print one result line
+  per case. This boilerplate is identical every cycle and must not be rebuilt.
+- **Cases as data, not code:** `review_cases.txt` holds one case per line:
+  `<ID> | <what to verify> | EXPECT: <observable expected result>`.
+  A new finding becomes a new case line (with the next free ID), not a new
+  script and not an edit to the probe frame.
+- **Invocation:**
+  ```
+  node _review_probe.cjs --cases all --json      # full pass
+  node _review_probe.cjs --case near-miss-once   # single case
+  ```
+- **Output:** `CASE <id> PASS|FAIL|ERROR — <evidence>` per case, a final
+  `n PASS / n FAIL / n ERROR`, and `review_probe_summary.json` containing the
+  same results plus a `delta` block (`new FAIL`, `fixed`, `still failing`)
+  against the previous cycle's summary. Read the summary, not the raw output.
+- **Probe failures are evidence, not verdicts:** FAIL/ERROR goes into the
+  buglist with case ID and evidence. A probe that cannot load the game is an
+  `ERROR`, never `PASS`.
+- **Maintenance:** cases are not deleted. An obsolete case is marked
+  `OBSOLETE: <reason>` in `review_cases.txt` and reported as `SKIPPED` with that
+  reason. Cases describe GDD behavior, not variable names or implementation
+  details, so refactoring does not invalidate them.
+- **Scope:** statically derivable behavior only — state transitions, score
+  formulas, reachable states, pause/resume, once-per-obstacle logic. Real input
+  hit detection remains `puppeteer_agent`'s job.
+- **Cycle cost:** first review = one write for the probe frame; every later
+  cycle = one probe run + one summary read. No per-cycle write/edit loop.
 
 ## Output
 For every issue found, create buglist entry. Save to buglist_HHmmss.txt.

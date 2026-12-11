@@ -102,7 +102,9 @@ Phase 5: Implementation
   runtime_errors_*.txt / test_report_*.txt and to open ONE real severity-labeled
   issue per bug — creation in ONE batched execute loop
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
-  * SUB review_agent (static analysis → buglist_HHmmss.txt)
+  * SUB review_agent (static analysis + reusable probe → buglist_HHmmss.txt;
+    probe frame `_review_probe.cjs` and `review_cases.txt` are reused across
+    cycles, new findings become case lines)
   * SUB puppeteer_agent in parallel — it generates `testcases.txt` once in cycle 1
     (STANDARD + GDD sections, every test one line; format in
     puppeteer_agent.md) and reuses it in later cycles (append-only additions
@@ -227,7 +229,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | audio (inline) | `audio_direction.txt` | `gdd.md` |
 | visual (inline) | `visual_direction.txt` | `gdd.md` |
 | code_agent (sub) | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
-| review_agent (sub) | `buglist_HHmmss.txt` | `index.html` |
+| review_agent (sub) | `buglist_HHmmss.txt`, `_review_probe.cjs` (one reusable probe frame), `review_cases.txt`, `review_probe_summary.json` | `index.html` |
 | puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (pushed) + one issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
