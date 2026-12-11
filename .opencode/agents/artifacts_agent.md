@@ -62,7 +62,7 @@ Checkpoint E (after juice):   juiced index.html
   - `visual_direction.txt` (visual_agent)
   - `index.html` (code_agent / bugfix_agent / juice_agent)
   - `buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt` (review/puppeteer)
-  - `testcases.txt` (auto-generated test plan from puppeteer_agent — publishes
+  - `testcases.txt` (test plan from puppeteer_agent, generated once per run — publishes
     which tests were planned, complements the results in `test_report_*.txt`)
 - env: `GITHUB_PAT` (classic PAT, scopes: `repo`, `project`)
 - env: `GITHUB_OWNER` (GitHub user or org login that owns repo + project)
