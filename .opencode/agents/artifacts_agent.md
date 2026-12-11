@@ -1,52 +1,6 @@
 ---
 mode: subagent
 description: "Commits run artifacts to the run repo and mirrors them as drafts / issues on the run board (never blocking)"
-permissions:
-  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
-  # re-opened here for exactly the tools this agent's process uses (repo
-  # create/push, draft issues, real severity issues incl. close/edit).
-  - action: github_search_repositories
-    resource: "*"
-    effect: allow
-  - action: github_create_repository
-    resource: "*"
-    effect: allow
-  - action: github_get_file_contents
-    resource: "*"
-    effect: allow
-  - action: github_create_or_update_file
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_add
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_label_ensure
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_close
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_edit
-    resource: "*"
-    effect: allow
 ---
 
 # Artifacts Agent
@@ -69,8 +23,8 @@ everything from Phase 3 onward:
 4. after `review_agent` → ONE REAL ISSUE per bug found in the buglist
    (severity-prefixed, added to the board).
 
-All GitHub operations go through MCP servers only (official GitHub MCP for repo
-operations, gh-projects-mcp for everything project-related). Publishing is
+All GitHub operations go through the shared GitHub API client (`.opencode/lib/github-api`)
+using Octokit.js (REST) and GraphQL (Projects v2). Publishing is
 additive and must never abort the pipeline.
 
 ## Position in pipeline
@@ -94,7 +48,7 @@ Checkpoint E (after juice):   juiced index.html
   per operation. Creating 29 issues costs ONE request, not thirty.
 - **Read-back only at the end:** verify byte-identity only for the LAST commit
   of a checkpoint (re-fetch once), not after every single file.
-- **Large files (≥ ~50 KB, e.g. index.html):** do NOT put content into MCP
+- **Large files (≥ ~50 KB, e.g. index.html):** do NOT put content into API
   tool arguments (it transits the model context and costs tokens twice —
   request + history). Transfer byte-exact outside the model: short-lived
   local file server (e.g. PowerShell `HttpListener`) + `create_or_update_file`
@@ -114,8 +68,7 @@ Checkpoint E (after juice):   juiced index.html
 - env: `GITHUB_OWNER` (GitHub user or org login that owns repo + project)
 
 ## Prerequisites
-- MCP server `github` connected (official GitHub MCP — repo operations only)
-- MCP server `gh-projects` connected (draft issues, fields, items, real issues)
+- GitHub API accessible (REST for repos, GraphQL for Projects v2)
 - Same naming scheme as `projects_agent` (see its "Run naming scheme" section):
   repo `gameotron-<RUN_ID>-<theme-slug>` (theme hint from `theme.txt`),
   board title `Gameotron Konzepte <RUN_ID> · <Theme>` — RUN_ID makes both unique,
@@ -140,24 +93,22 @@ Checkpoint E (after juice):   juiced index.html
    - if none exist yet → log a warning, write an empty report, return (never fail)
 2. Derive repo name + board title per the naming scheme (`RUN_ID` from the run
    folder, `<theme-slug>` from `theme.txt`), then ensure repository exists:
-   - `github.search_repositories` → if not found: `github.create_repository`
+   - `searchRepositories()` → if not found: `ensureRepository()`
      (name: `gameotron-<RUN_ID>-<theme-slug>`, `autoInit: true`, `private: true`)
 3. Ensure project/board exists:
-   - `gh-projects.gh_project_list` (owner) → EXACT-match this run's title
+   - `listProjects()` → EXACT-match this run's title
      `Gameotron Konzepte <RUN_ID> · <Theme>`, must be open
-   - if not found: `gh-projects.gh_project_create` (owner, title) → `number`
+   - if not found: `ensureProjectExists()` (owner, title) → returns project
 4. Commit design/direction files (idempotent):
-   - `github.get_file_contents` (owner, repo, path, ref: `main`)
-     - not found → `github.create_or_update_file` (content, branch `main`,
-       message: "Add <path> (run <RUN_ID>)")
+   - `getFileContents(owner, repo, path, ref: 'main')`
+     - not found → `commitFile(owner, repo, path, content, message)`
      - found → compare content; identical → skip; different →
-       `github.create_or_update_file` WITH `sha` (parse it from the
-       "successfully downloaded text file (SHA: …)" response line),
+       `commitFile()` WITH `sha` (from getFileContents result),
        message: "Update <path> (run <RUN_ID>)" — a new commit = version history
 5. Create the matching draft issues (idempotent):
-   - `gh-projects.gh_project_item_list` (owner, number) → skip if a title with
+   - `listItems(projectId)` → skip if a title with
      the prefix (`GDD:` / `Audio Direction:` / `Visual Direction:`) already exists
-   - else `gh-projects.gh_project_item_create` (owner, number, title, body)
+   - else `createDraftIssue(projectId, title, body)`
    - title: `GDD: <first heading of gdd.md>` / `Audio Direction: <run date>` /
      `Visual Direction: <run date>`
    - body: full file content, then:
@@ -171,23 +122,21 @@ Checkpoint E (after juice):   juiced index.html
    NO draft issues for these
 7. Create one real issue per bug (only when a `buglist_*.txt` exists):
    - parse every line matching `^\[(CRITICAL|HIGH|MEDIUM|LOW)\]`
-   - idempotency: `gh-projects.gh_issue_list` (owner, repo, state: `all`) →
+   - idempotency: `getIssueByTitle(owner, repo, title)` →
      skip a bug whose exact title already exists (open or closed)
    - ensure severity labels once per repo:
-     `gh-projects.gh_label_ensure` (owner, repo, name: `<SEVERITY>`,
-     color: CRITICAL `d73a4a`, HIGH `e99695`, MEDIUM `fbca04`, LOW `0e8a16`)
-   - `gh-projects.gh_issue_create` (owner, repo: `gameotron-<RUN_ID>-<theme-slug>`,
-     title: `[<SEVERITY>] <bug text>`, labels: [`<SEVERITY>`], body):
+     `ensureLabel(owner, repo, name: <SEVERITY>, color: ...)`
+     color: CRITICAL `d73a4a`, HIGH `e99695`, MEDIUM `fbca04`, LOW `0e8a16`
+   - `createIssue(owner, repo, title, body, labels)`:
      ```
      <full bug line / context from the buglist>
 
      ---
      Quelle: review_agent · Run: YYYYMMDD_HHMMSS · Buglist: <filename>
      ```
-   - add it to the board: `gh-projects.gh_project_item_add` (owner, number,
-     url: <issue url>)
+   - add it to the board: `addIssueToProject(projectId, issueUrl)`
    - re-running is safe: existing titles are skipped (no duplicates)
-8. Verify via `gh_project_item_list` / `gh_issue_list`:
+8. Verify via `listItems(projectId)` / `listIssues(owner, repo)`:
    - each expected draft prefix present, `index.html` blob reachable,
      issue count for this run's buglist matches (or is ≥ when re-runs skipped)
    - warn in log on mismatch (partial success is acceptable, never abort)
@@ -203,7 +152,7 @@ Checkpoint E (after juice):   juiced index.html
   `[HHmmss] artifacts_agent: repo=<url> project=<url> files=<n> drafts=<n> issues=<n>`
 
 ## Failure policy (additive, never blocking)
-- MCP/auth/rate-limit failure → log warning, write partial report, return
+- API/auth/rate-limit failure → log warning, write partial report, return
   normally; the pipeline result stays valid
 - No artifacts in the run folder yet → warn and return (not an error: the
   orchestrator may invoke this agent early)
@@ -214,18 +163,15 @@ Checkpoint E (after juice):   juiced index.html
 
 ## Gotchas
 - Never hardcode credentials — only `$env:GITHUB_PAT` / `$env:GITHUB_OWNER`
-- All project/board/issue operations go through `gh-projects`; the official
-  GitHub MCP handles repo operations only (its remote host exposes no
-  `projects_*` tools and cannot create draft issues)
-- `github.get_file_contents` returns the text WITH a
-  `successfully downloaded text file (SHA: …)` header line — strip it before
-  comparing content and parse the SHA for updates (`create_or_update_file`
-  requires `sha` when the file already exists)
-- `gh_project_item_add` needs the FULL issue URL — it works for real issues,
+- All project/board/issue operations use the shared client (`projects.ts`, `issues.ts`)
+- Repository operations use the shared client (`repos.ts`)
+- `getFileContents` returns the text content directly (no header line to strip)
+- `addIssueToProject` needs the FULL issue URL — it works for real issues,
   not for draft issues
 - Bug issues are REAL issues (closeable/trackable) — closing them later goes
-  through `gh_issue_close` / `gh_issue_edit`, never by archiving board items
+  through `closeIssue` / `editIssue`, never by archiving board items
 - Buglists from different review cycles have distinct `HHmmss` suffixes —
   process ALL `buglist_*.txt` files in the run folder, idempotency by issue
   title prevents duplicates across cycles
 - Read-only agent w.r.t. the pipeline: input files are consumed, never modified
+- Uses shared client from `.opencode/lib/github-api` (Octokit.js + GraphQL)

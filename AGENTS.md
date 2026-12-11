@@ -9,7 +9,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ```
 .opencode/agents/
 ├── gameotron.md      ← Orchestrator (primary, outputs to timestamped/)
-├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + MCP reachability (gates the pipeline)
+├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + API reachability (gates the pipeline)
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation
 ├── projects_agent.md       ← Publishes concepts.txt as GitHub Projects draft issues
@@ -27,10 +27,23 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── deployment_agent.md     ← itch.io upload via Butler
 ```
 
-- **Execution model (efficiency round, top5 measures)** — only four phases still spawn subagents: `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (bugfix max. 10 bugs per invocation). Preflight, theme, ideation, expert review, evaluation, publishing (projects/artifacts), audio, visual, juice and deployment run **inline in the orchestrator** following the respective `.opencode/agents/<name>.md` as spec book; publishing happens only at checkpoints A–E (see `gameotron.md`), all repetitive MCP work is batched into single `execute` calls, and data is handed over as file paths + short summaries (never pasted contents). Full rationale with measurements: `top5_massnahmen.txt` (kept outside the repo)
-- **MCP tool access is allowlisted per agent** — `opencode.jsonc` globally denies all `github_*` and `gh-projects_*` MCP tools; the **orchestrator carries the union allowlist (22 tools)** in its frontmatter because it executes the publishing phases inline (schemas measured at only ~0.3 % of token usage — the real lever is requests/context, see `run_performance_01.txt`). `bugfix_agent` keeps its own 4-tool allowlist; the allowlists in the now-inline agent files remain valid for manual spawns. **Any NEW MCP tool usage must be added to the frontmatter of whoever executes that step (for inline phases: `gameotron.md`), otherwise the call fails with a permission denial** — see the comment block in `opencode.jsonc`
-- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. Exception: `opencode.jsonc` in the repo root exists **only** to register the two MCP servers used by `projects_agent` (`github`, `gh-projects`); it contains no agent config, no secrets and **no machine paths** (only `{env:GITHUB_PAT}` and `{env:GH_PROJECTS_SERVER}` placeholders). `GH_PROJECTS_SERVER` points at the locally installed `gh-projects-mcp/server.mjs` — install + set it per `docs/setup-github.md` (Part D1/D2); Phase 0 fails with a clear message if it is missing
-- **No npm/node/bun in this repo** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock`. Node.js is still a runtime prerequisite (it runs the `gh-projects` MCP server and Puppeteer) — see `docs/setup.md`
+```
+.opencode/lib/
+└── github-api/              ← Shared GitHub API client (Octokit.js + GraphQL)
+    ├── src/
+    │   ├── client.ts        ← Authenticated client factory
+    │   ├── repos.ts         ← Repository operations (REST)
+    │   ├── projects.ts      ← Projects v2 operations (GraphQL)
+    │   ├── issues.ts        ← Issue operations (REST)
+    │   ├── auth.ts          ← Auth verification & preflight
+    │   └── types.ts         ← Shared TypeScript types
+    └── dist/                ← Compiled output (gitignored)
+```
+
+- **Execution model (efficiency round, top5 measures)** — only four phases still spawn subagents: `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (bugfix max. 10 bugs per invocation). Preflight, theme, ideation, expert review, evaluation, publishing (projects/artifacts), audio, visual, juice and deployment run **inline in the orchestrator** following the respective `.opencode/agents/<name>.md` as spec book; publishing happens only at checkpoints A–E (see `gameotron.md`), all repetitive API work is batched into single `execute` calls, and data is handed over as file paths + short summaries (never pasted contents). Full rationale with measurements: `top5_massnahmen.txt` (kept outside the repo)
+- **Direct GitHub API access** — `opencode.jsonc` no longer registers MCP servers. All GitHub operations use the shared Octokit.js client in `.opencode/lib/github-api` (REST for repos, GraphQL for Projects v2). Agents import the client directly — no MCP tool permissions needed. The orchestrator and inline phases import from the shared library; subagents receive file paths and use the same library.
+- **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. `opencode.jsonc` in the repo root is minimal (no MCP config, no secrets).
+- **Node.js for API client build** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock` in the repo root. Node.js is a build-time prerequisite for the shared API client (`.opencode/lib/github-api`) and a runtime prerequisite for Puppeteer — see `docs/setup.md`
 - **`trijam_gamedev.md` is a legacy orchestrator**, moved to `docs/legacy/trijam_gamedev.md` (no longer registered as an agent). Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
 
 ## Usage
@@ -51,7 +64,7 @@ Use gameotron with approval_override
 
 | Phase | Tasks | Notes |
 |-------|-------|-------|
-| 0. Preflight | `github_setup_agent` | Verifies env `GITHUB_PAT`/`GITHUB_OWNER` + MCP servers `github`/`gh-projects` (live read-only probes). On failure: message + **STOP the whole pipeline** (blocks every later phase until fixed) |
+| 0. Preflight | `github_setup_agent` | Verifies env `GITHUB_PAT`/`GITHUB_OWNER` + GitHub API (REST + GraphQL) reachability. On failure: message + **STOP the whole pipeline** (blocks every later phase until fixed) |
 | 1. Discovery | `theme_agent` | Get Gameotron theme (or use theme override) |
 | 2. Ideation | `ideation_agent` → `browsergame_expert` review → (optional user approval) → `evaluation_agent` → `projects_agent` | Expert scores HOOK/TOUCH/THEME (1-5); evaluation uses weighted scoring (HOOK 30%, TOUCH 25%, THEME 45%). **User approval is OPTIONAL:** default is NO approval — only when the request contains `approval_override` the user picks the concept before evaluation runs. `projects_agent` runs **after** evaluation: publishes `concepts.txt` as draft issues, fills the expert-score fields from `concepts_with_review.txt`, adds the `selected_concept.txt` draft (additive, skip on failure) |
 | 3. Design | `gdd_agent` → `artifacts_agent` | Game Design Document; then `artifacts_agent` commits `gdd.md` + adds a `GDD:` draft issue (additive) |
@@ -83,7 +96,9 @@ Execute **one agent task at a time** (exception: `review_agent` + `puppeteer_age
 - Retry policy, data flow, theme discovery/override, logging and common pitfalls: `.opencode/agents/gameotron.md` (orchestrator document)
 - Per-agent rules and gotchas: the respective `.opencode/agents/<agent>.md` file — each agent file is authoritative for its own behavior
 - Run naming scheme (repo/board): `projects_agent.md` → „Run naming scheme"
+- GitHub API client: `.opencode/lib/github-api/` — shared Octokit.js client
 
 ## Safety
 
 - **Credentials (any agent):** itch.io credentials must come from `$ITCH_USERNAME` / `$ITCH_PASSWORD` (or `$BUTLER_API_KEY`) environment variables. Never hardcode credentials or store them in repository files.
+- **GitHub credentials:** `GITHUB_PAT` and `GITHUB_OWNER` must come from environment variables only. Never hardcode or commit them.

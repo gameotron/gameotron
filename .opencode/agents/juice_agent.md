@@ -1,39 +1,6 @@
 ---
 mode: subagent
 description: "Adds game-feel polish (particles, screenshake, hit-stop, transitions) without breaking working code"
-permissions:
-  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
-  # re-opened here for exactly the tools this agent's process uses
-  # (push juice files; one issue per gap + board status per issue).
-  # gh_issue_create / gh_project_list are operation-derived (one issue per
-  # juice gap, added to the board - the workflow defined in this file).
-  - action: github_get_file_contents
-    resource: "*"
-    effect: allow
-  - action: github_create_or_update_file
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_label_ensure
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_field_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_add
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_edit
-    resource: "*"
-    effect: allow
 ---
 
 # Juice Agent — Game Feel & Polish
@@ -42,7 +9,7 @@ permissions:
 Analyze and surgically enhance game feel (juice) by adding particle systems, screen shake, hit-stop, animation easing, screen transitions, score popups, and visual/audio feedback to an existing `index.html`. Operates after the bugfix loop is clean, as the final polish pass before deployment.
 
 ## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
-- **Batch MCP work:** create all gap issues + board additions in ONE execute
+- **Batch API work:** create all gap issues + board additions in ONE execute
   call (loop inside the call), never one round-trip per operation; same for
   status writes wherever sequencing allows (issue independent writes together
   in the same response).
@@ -97,19 +64,19 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
    - Existing transitions (search: `fade`, `transition`, `overlay`)
 3. Cross-reference against `visual_direction.txt` and `gdd.md` for planned juice features
 4. Create `juice_gaps.txt` listing missing/candidate features with priority
-5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-<RUN_ID>-<theme-slug>`, board `Gameotron Konzepte <RUN_ID> · <Theme>` — MCP only, no `gh api`/shell fallback):
-   a. Title: `[JUICE] <CATEGORY>: <feature>` — idempotent by EXACT TITLE: if an issue with this title already exists (`gh_issue_list state=all`), reuse it, never create duplicates
+5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-<RUN_ID>-<theme-slug>`, board `Gameotron Konzepte <RUN_ID> · <Theme>` — API only, no `gh api`/shell fallback):
+   a. Title: `[JUICE] <CATEGORY>: <feature>` — idempotent by EXACT TITLE: if an issue with this title already exists (`getIssueByTitle`), reuse it, never create duplicates
    b. Body: gap description, priority, juice category, source reference (gdd.md section / visual_direction.txt entry), proposed approach
-   c. Label: `juice` — ensure via `gh_label_ensure` first (create with color if missing)
-   d. Add to the board via `gh_project_item_add` (full issue URL) — a fresh issue starts in status `Todo`; do NOT touch its status in Phase 1
-6. **Push `juice_gaps.txt` to the repo** via `create_or_update_file` (get `sha` first for updates; commit message references the run ID)
+   c. Label: `juice` — ensure via `ensureLabel` first (create with color if missing)
+   d. Add to the board via `addIssueToProject` (full issue URL) — a fresh issue starts in status `Todo`; do NOT touch its status in Phase 1
+6. **Push `juice_gaps.txt` to the repo** via `commitFile` (get `sha` first for updates; commit message references the run ID)
 7. Log every gap + created/reused issue number and the push result
 
 ### Phase 2 — Surgical Implementation
 For each juice feature selected from the Phase 1 gaps (by priority, max 5 per run to avoid bloat):
 
 **GitHub status workflow — STRICTLY PER ISSUE, tied to actual work (same rule as bugfix_agent):**
-- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, field + option ID resolved from `gh_project_field_list` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded) — immediately before the first code edit for X
+- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`editItemField`, `valueType: "single_select"`, field + option ID resolved from `listFields` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded) — immediately before the first code edit for X
 - When X's implementation is complete → set X's issue Status to **Done** (option ID resolved the same way)
 - Gaps NOT selected in this run (beyond the max-5 cap) keep status `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality** (`Todo` = not started, `In Progress` = being implemented right now, `Done` = implemented)
 - Status updates are non-blocking: on failure log a warning and continue implementing
@@ -159,7 +126,7 @@ Then, per selected feature:
 
 ## Output
 - Enhanced `index.html` with juice features appended/inserted
-- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the run's repo** (`gameotron-<RUN_ID>-<theme-slug>`) via MCP `create_or_update_file` (idempotent: fetch `sha` via `get_file_contents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
+- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the run's repo** (`gameotron-<RUN_ID>-<theme-slug>`) via `commitFile` (idempotent: fetch `sha` via `getFileContents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
 - `juice_report.txt` listing:
   ```
   JUICE FEATURES ADDED:
@@ -181,3 +148,9 @@ code_agent → [review + puppeteer → bugfix]×N → **juice_agent** → deploy
 |---------|-----------|
 | 1 | Re-run juice_agent with fewer categories (priorities 1-3 only) |
 | 2 | Skip juice pass, proceed to deployment with warning |
+
+## Gotchas
+- Uses shared client from `.opencode/lib/github-api` (issues.ts, projects.ts, repos.ts)
+- `getIssueByTitle()`, `createIssue()`, `ensureLabel()`, `addIssueToProject()`, `listFields()`, `editItemField()`, `commitFile()`, `getFileContents()` from the shared client
+- Option IDs are board-specific — always resolve fresh per run
+- Status updates are non-blocking: on failure log a warning and continue

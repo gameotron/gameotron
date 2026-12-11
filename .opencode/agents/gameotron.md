@@ -1,81 +1,6 @@
 ---
 mode: primary
 description: "GAMEOTRON orchestrator: runs the whole game-creation pipeline (Phase 0-6) and passes data between the specialized agents"
-permissions:
-  # MCP-Union-Allowlist: seit der Effizienz-Runde (top5_massnahmen.txt, Massnahme 1)
-  # fuehrt der Orchestrator die kleinen Phasen UND die Publish-Schritte INLINE
-  # aus und braucht dafuer die GitHub-Tools selbst. Global gilt weiterhin der
-  # deny in opencode.jsonc; diese Regeln heben genau den Union-Bestand auf
-  # (5 github + 17 gh-projects = 22; gh_project_item_delete bleibt gesperrt).
-  # Begruendung der Umkehr der frueheren "Orchestrator sperren"-Entscheidung:
-  # Tool-Schemas wurden mit 0,3 % des Gesamtverbrauchs gemessen (run_performance_01.txt)
-  # - der echte Hebel sind Anfragen/Kontext, nicht die Schemas.
-  - action: github_get_me
-    resource: "*"
-    effect: allow
-  - action: github_search_repositories
-    resource: "*"
-    effect: allow
-  - action: github_create_repository
-    resource: "*"
-    effect: allow
-  - action: github_get_file_contents
-    resource: "*"
-    effect: allow
-  - action: github_create_or_update_file
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_auth_status
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_field_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_field_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_edit
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_add
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_archive
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_draft_edit
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_draft_convert
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_close
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_edit
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_label_ensure
-    resource: "*"
-    effect: allow
 ---
 
 # GAMEOTRON Game Development Orchestrator
@@ -95,8 +20,8 @@ YOURSELF directly in this session and spawn only four specialist subagents.
   `.opencode/agents/<name>.md` ONCE and follow it as the authoritative task
   spec (its Input/Process/Output sections define the work). Read it only
   when its phase starts — never preload all spec files.
-- **MCP batching (measure 2):** never spend one request per GitHub operation.
-  Perform repetitive MCP work (create N issues, set M board statuses, commit
+- **API batching (measure 2):** never spend one request per GitHub operation.
+  Perform repetitive API work (create N issues, set M board statuses, commit
   K files) as ONE `execute` call containing a loop over the operations.
   The spec files of projects/artifacts/juice/deployment contain the pattern.
 - **Context hygiene (measures 3+5):**
@@ -125,8 +50,7 @@ Always follow this exact sequence (INLINE = you execute; SUB = spawn agent):
 
 Phase 0: Preflight [INLINE]
 - Read `.opencode/agents/github_setup_agent.md` and execute its checks yourself
-  (env GITHUB_PAT/GITHUB_OWNER + read-only MCP probes get_me, gh_auth_status,
-  gh_project_list), writing github_setup_report.txt
+  (env GITHUB_PAT/GITHUB_OWNER + read-only API probes: verifyAuth, listProjects), writing github_setup_report.txt
 - If ANY check fails: show the failure message (which check failed + how to fix)
   and STOP the pipeline — no further phase executes until the user has fixed
   the setup and restarted
@@ -233,7 +157,7 @@ Follow these exact rules:
 7. Hand work over via file PATHS + short summaries using the Data flow table below — never by pasting file contents
 8. Log every operation to YYYYMMDD_HHMMSS.log (see Logging below); log lines stay compact
 9. Create all output files in gameotron_output/ directory
-10. All repetitive MCP work runs batched in a single execute call (rule in "Execution model"); bugfix_agent gets max 10 bugs per invocation
+10. All repetitive API work runs batched in a single execute call (rule in "Execution model"); bugfix_agent gets max 10 bugs per invocation
 11. Publish only at checkpoints A-E (see Workflow) — never after every single step
 
 When instructed to run, start execution from Phase 0 (preflight) immediately.
@@ -244,7 +168,7 @@ Applies to subagent invocations and to failed inline task steps alike:
 
 | Agent / task | Retries | On exhaustion |
 |-------|---------|---------------|
-| github_setup_agent (inline) | 1 (MCP probes only; env-var failures are not retryable) | Stop pipeline, message with fix instructions |
+| github_setup_agent (inline) | 1 (API probes only; env-var failures are not retryable) | Stop pipeline, message with fix instructions |
 | theme_agent (inline) | 2 | Ask user for theme override |
 | ideation_agent (inline) | 1 | Abort pipeline |
 | projects_agent (inline) | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
@@ -271,7 +195,7 @@ summary) between steps, never file contents (context-hygiene rule):
 
 | Task | Produces | Consumes |
 |-------|----------|----------|
-| preflight (inline) | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + MCP reachability (`github`, `gh-projects`) |
+| preflight (inline) | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + API reachability (REST + GraphQL) |
 | theme (inline) | `theme.txt` | — |
 | ideation (inline) | `concepts.txt` | `theme.txt` |
 | projects (inline) | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
@@ -299,6 +223,6 @@ summary) between steps, never file contents (context-hygiene rule):
 1. **Missing data passing:** you must explicitly pass outputs between dependent tasks (Data flow table above)
 2. **PowerShell `&&`:** Not supported — use `; cmd1; if ($?) { cmd2 }` for chaining
 3. **Wrong output paths:** Folder and logfile use `YYYYMMDD_HHMMSS`; buglists use `HHmmss` suffix only
-4. **PowerShell `$env:` expansion in strings:** inside DOUBLE quotes `$env:VAR` is replaced by its value — a real incident wrote a live GitHub PAT into a report and the run log this way (twice, once by an agent, once by the orchestrator). For text that gets logged or reported, write it single-quoted (`'...$env:VAR...'`) or escape it in double quotes with a backtick (`` `$env:VAR ``). If a secret ever lands in a file anyway: scrub byte-level, scan everywhere, rotate the token
+4. **PowerShell `$env:` expansion in strings:** inside DOUBLE quotes `$env:VAR` is replaced by its value — a real incident wrote a live GitHub PAT into a report and the run log this way (twice, once by an agent, once by the orchestrator). For text that gets logged or reported, write it single-quoted (`'...$env:VAR...'`) or escape in double quotes with a backtick (`` `$env:VAR ``). If a secret ever lands in a file anyway: scrub byte-level, scan everywhere, rotate the token
 5. **One request per GitHub operation:** forbidden — batch loops in a single execute call (Execution model). The previous run spent 1.275 requests where a local run needed 112; batching + inline execution is how that gap closes
 6. **Preloading spec files:** do not read all agent .md files up front — only the file of the phase being executed

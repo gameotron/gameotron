@@ -1,22 +1,6 @@
 ---
 mode: subagent
 description: "Fixes listed bugs in index.html with minimal surgical changes and appends fix summaries to the buglist"
-permissions:
-  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
-  # re-opened here for exactly the tools this agent's process uses
-  # (resolve board/field/option IDs fresh, flip Status In Progress -> Done).
-  - action: gh-projects_gh_project_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_field_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_edit
-    resource: "*"
-    effect: allow
 ---
 
 # Bug Fixing Agent
@@ -42,7 +26,7 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
   strictly per issue as defined below — only the ID LOOKUPS are hoisted.)
 - **Batch tool calls:** whenever calls are independent, issue them in the
   SAME response (parallel tool calls): e.g. `Done` for bug N together with
-  the first read for bug N+1. Never spend a full round-trip per single MCP
+  the first read for bug N+1. Never spend a full round-trip per single API
   write.
 
 ## Verification scope (top5 Nachtrag A — prevents duplicated test runs)
@@ -67,16 +51,16 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 2. Prioritize by severity (CRITICAL > HIGH > MEDIUM > LOW)
 3. **Work through bugs ONE ISSUE AT A TIME — status changes are strictly per-issue, tied to actual work on that issue. NEVER batch-set all issues to `In Progress` upfront** (no pre-setting statuses for issues not yet started; they stay `Todo` until their turn):
    a. When work on bug N actually begins: set the matching GitHub issue Status to `In Progress` immediately before the first edit for that bug
-   b. Find the issue's board item via `gh_project_item_list` (owner, number), matching by exact issue title (`[SEVERITY] Description…` prefix from buglist)
-   c. Set Status via `gh_project_item_edit` — `valueType: "single_select"`, field = Status field (resolve via `gh_project_field_list`), value = option ID for "In Progress" (resolve the SAME way — match the option by its NAME on THIS run's board; option IDs are board-specific and must never be hardcoded)
+   b. Find the issue's board item via `listItems(projectId)`, matching by exact issue title (`[SEVERITY] Description…` prefix from buglist)
+   c. Set Status via `editItemField()` — `valueType: "single_select"`, field = Status field (resolve via `listFields()`), value = option ID for "In Progress" (resolve the SAME way — match the option by its NAME on THIS run's board; option IDs are board-specific and must never be hardcoded)
    d. If no matching issue exists (e.g. artifacts_agent failed to publish it), skip status update, fix anyway, log a warning
 4. Fix that bug with minimal, targeted changes
- a. Locate the exact code in index.html using the file:line reference
- b. Apply the minimal fix that resolves the issue
- c. Do NOT introduce new bugs or break working functionality
- d. Preserve existing code style and conventions
+  a. Locate the exact code in index.html using the file:line reference
+  b. Apply the minimal fix that resolves the issue
+  c. Do NOT introduce new bugs or break working functionality
+  d. Preserve existing code style and conventions
 5. **When that bug's fix is complete: set its GitHub issue Status to `Done`, then move to the next issue (return to step 3)**
-   a. Same lookup as step 3; value = option ID for "Done" (resolved from `gh_project_field_list` on THIS run's board, matched by option name — never hardcoded)
+   a. Same lookup as step 3; value = option ID for "Done" (resolved from `listFields()` on THIS run's board, matched by option name — never hardcoded)
    b. Unfixed bugs keep their current status (do NOT set Done) — note them under "Unfixed bugs"
    c. Never set `Done` for an issue whose fix was not completed in this run
 6. Document fixes by appending to the existing buglist (never rewrite it)
@@ -85,18 +69,18 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 For EACH issue individually, in this order:
 | Moment | Board Status | Tool call |
 |---|---|---|
-| The moment work on this issue actually starts (immediately before its first code edit) | **In Progress** | `gh_project_item_edit({projectId, itemId, fieldId: <Status>, valueType: "single_select", value: <option ID "In Progress">})` |
-| This issue's fix completed and verified | **Done** | `gh_project_item_edit({projectId, itemId, fieldId: <Status>, valueType: "single_select", value: <option ID "Done">})` |
+| The moment work on this issue actually starts (immediately before its first code edit) | **In Progress** | `editItemField({projectId, itemId, fieldId: <Status>, valueType: "single_select", value: <option ID "In Progress">})` |
+| This issue's fix completed and verified | **Done** | `editItemField({projectId, itemId, fieldId: <Status>, valueType: "single_select", value: <option ID "Done">})` |
 
 - **PROHIBITED: batch pre-setting.** Do NOT mark issues In Progress before their work begins — an issue on the board must accurately reflect reality: `Todo` = not started, `In Progress` = actively being fixed right now, `Done` = fix completed. All other issues remain untouched until their turn.
-- ALL board IDs are board-specific and must be resolved FRESH for this run's board: project node ID (`PVT_…`) from `gh_project_list`, Status field ID (`PVTF_…`) and the option IDs for "In Progress"/"Done" from `gh_project_field_list` (match options by name), item IDs (`PVTI_…`) from `gh_project_item_list`. Never reuse or hardcode IDs taken from another board — each run creates its own board, so foreign IDs would silently fail or write to the wrong place. There are no "known-good" fallback IDs.
+- ALL board IDs are board-specific and must be resolved FRESH for this run's board: project node ID (`PVT_…`) from `listProjects()`, Status field ID (`PVTF_…`) and the option IDs for "In Progress"/"Done" from `listFields()` (match options by name), item IDs (`PVTI_…`) from `listItems()`. Never reuse or hardcode IDs taken from another board — each run creates its own board, so foreign IDs would silently fail or write to the wrong place. There are no "known-good" fallback IDs.
 - Status updates are non-blocking: on failure log a warning and continue with the fix.
 
 ## Important Principles
 - Make smallest change possible to fix each issue
 - Keep fixes minimal and surgical
 - NEVER rewrite the entire file - only make targeted fixes
-- Preserve existing code style and structure
+- Preserve existing code style and conventions
 - Never break existing working functionality
 - NEVER change working code
 - Validate fixes work for all control schemes (touch + mouse)
@@ -119,3 +103,9 @@ Unfixed bugs:
 Final report to the orchestrator: max 10 lines — fixed/unfixed counts + file
 paths (+ board status summary). Details belong into the buglist, not into
 the report.
+
+## Gotchas
+- Uses shared client from `.opencode/lib/github-api` (projects.ts)
+- `listProjects()`, `listFields()`, `listItems()`, `editItemField()` from the shared client
+- Option IDs are board-specific — always resolve fresh per run
+- Status updates are non-blocking: on failure log a warning and continue

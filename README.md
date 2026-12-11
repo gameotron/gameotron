@@ -10,28 +10,6 @@ The primary goal is simple:
 
 ---
 
-## Which version?
-
-This repository offers two variants — pick your download accordingly:
-
-* **`main` — classic version, currently the recommended one.**
-  Stable, battle-tested pipeline. Download it as [Release v1.0.0](https://github.com/gameotron/gameotron/releases/tag/v1.0.0)
-  (or the ZIP of the `main` branch). If you just want to use GAMEOTRON, start here.
-* **`gameotron-with-github-mcp` — the new variant** (this branch, pre-release
-  [v1.1.0](https://github.com/gameotron/gameotron/releases)): reworked setup for
-  the GitHub Projects MCP server (location via `GH_PROJECTS_SERVER` environment
-  variable, no machine paths in the config), English documentation under
-  `docs/`, YAML frontmatter for all agents, optional approval gate
-  (`approval_override`), per-run board IDs resolved dynamically instead of
-  hardcoded ones, run artifacts kept out of the repo, and an auto-generated
-  `testcases.txt` test plan that documents every test performed.
-
-`v1.0.0 remains the recommended version.` The new variant is available for
-anyone who wants to try it — see the [Releases page](https://github.com/gameotron/gameotron/releases)
-for both downloads.
-
----
-
 ## Why GAMEOTRON?
 
 Most game ideas never become playable.
@@ -147,7 +125,7 @@ GAMEOTRON follows a seven-step pipeline (Phase 0 preflight + Phases 1–6 with a
 
 ### Phase 0: Preflight
 
-* `github_setup_agent` verifies `GITHUB_PAT` / `GITHUB_OWNER` and both MCP servers with live read-only probes
+* `github_setup_agent` verifies `GITHUB_PAT` / `GITHUB_OWNER` and GitHub API (REST + GraphQL) reachability with live read-only probes
 * Any failure stops the whole pipeline with fix instructions — nothing runs on a broken setup
 * Setup guide: **[docs/setup-github.md](docs/setup-github.md)**
 
@@ -202,7 +180,7 @@ All setup details live in separate files under [`docs/`](docs/):
 | Guide | Contents |
 |---|---|
 | [docs/setup.md](docs/setup.md) | **Start here** — prerequisites (OpenCode V2, Node.js, Git), install, first run, troubleshooting |
-| [docs/setup-github.md](docs/setup-github.md) | `GITHUB_PAT` + `GITHUB_OWNER`, both MCP servers, error table |
+| [docs/setup-github.md](docs/setup-github.md) | `GITHUB_PAT` + `GITHUB_OWNER`, build API client, error table |
 | [docs/setup-testing.md](docs/setup-testing.md) | Puppeteer / headless Chromium for Phase 5 |
 | [docs/setup-deployment.md](docs/setup-deployment.md) | Butler CLI, itch.io API key, custom `BUTLER_PATH` |
 | [docs/legacy/](docs/legacy/) | the superseded `trijam_gamedev` orchestrator (reference only) |
@@ -227,7 +205,7 @@ Follow these steps to set up and run GAMEOTRON in OpenCode:
 | Requirement | Needed for |
 |---|---|
 | **OpenCode V2** | running the agents (V2 config schema + agent frontmatter) |
-| **Node.js 20+** | `gh-projects` MCP server and Puppeteer |
+| **Node.js 20+** | building the shared GitHub API client (`.opencode/lib/github-api`) and Puppeteer |
 | **Git** | cloning this repository |
 | **GitHub account + classic PAT** (`repo`, `project` scopes) | Phase 0 preflight and all publishing phases |
 | Puppeteer / Chromium *(optional)* | Phase 5 runtime testing — else testing is skipped |
@@ -242,11 +220,10 @@ git clone https://github.com/gameotron/gameotron.git
 cd gameotron
 ```
 
-### 3. Configure GitHub + MCP servers
+### 3. Configure GitHub credentials
 
 Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
-`GITHUB_OWNER`, clone + pin the `gh-projects` MCP server and set
-`GH_PROJECTS_SERVER` to its `server.mjs`. Phase 0 fails without this.
+`GITHUB_OWNER`, build the shared API client (`npm run build` in `.opencode/lib/github-api`). Phase 0 fails without this.
 
 ### 4. Add the Project to OpenCode
 
@@ -390,4 +367,3 @@ This project is licensed under the PolyForm Noncommercial License 1.0.0 — see 
 ## Lessons learned
 
 Incidents from real runs are recorded in [docs/lessons-learned.md](docs/lessons-learned.md) — currently the one-off run-folder data loss of run `20261205_060731`, which was fully recovered from the GitHub mirror, together with suggestions for a future safeguard.
-

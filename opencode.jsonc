@@ -1,63 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
   // ---------------------------------------------------------------------------
-  // MCP servers used by the publishing agents (projects_agent, artifacts_agent,
-  // bugfix_agent, juice_agent, deployment_agent) and by the Phase 0 preflight
-  // (github_setup_agent). Full setup guide: docs/setup-github.md
-  //
-  // Both servers read their credentials from the environment only — no secrets
-  // are stored in this file. See docs/setup-github.md for creating GITHUB_PAT
-  // (classic token, scopes: repo + project) and GITHUB_OWNER.
-  //
-  // "gh-projects" is a local Node server. Its location is NOT hardcoded here:
-  // set the environment variable GH_PROJECTS_SERVER to the full path of
-  // server.mjs (docs/setup-github.md → Part D1/D2), e.g.
-  //     Windows (PowerShell):
-  //       [Environment]::SetEnvironmentVariable('GH_PROJECTS_SERVER',
-  //           'C:/Users/<YOU>/.opencode/tools/gh-projects-mcp/server.mjs', 'User')
-  //     macOS/Linux (shell):
-  //       export GH_PROJECTS_SERVER="$HOME/.opencode/tools/gh-projects-mcp/server.mjs"
-  // If the variable is unset, OpenCode substitutes an empty string, the server
-  // cannot start, and github_setup_agent (Phase 0) reports "MCP gh-projects:
-  // NOT REACHABLE" and stops the pipeline — it never fails silently.
+  // GitHub API client is now used directly via Octokit.js (no MCP servers)
+  // Authentication via GITHUB_PAT and GITHUB_OWNER environment variables
+  // See .opencode/lib/github-api/ for the shared client library
   // ---------------------------------------------------------------------------
-  "mcp": {
-    "servers": {
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer {env:GITHUB_PAT}"
-        }
-      },
-      "gh-projects": {
-        "type": "local",
-        "command": [
-          "node",
-          "{env:GH_PROJECTS_SERVER}"
-        ],
-        "environment": {
-          "GH_PROJECTS_TOKEN": "{env:GITHUB_PAT}"
-        }
-      }
-    }
-  },
-  // ---------------------------------------------------------------------------
-  // MCP tool exposure: DENY all GitHub tools globally. Each GitHub-touching
-  // agent re-allows exactly the tools it uses via `permissions:` in its own
-  // frontmatter (rule order: base policy < these global rules < agent rules;
-  // the LAST matching rule wins, so agent allows beat this deny).
-  // Effect: agents with no GitHub work (orchestrator, gdd, code, review,
-  // puppeteer, audio, visual, theme, ideation, evaluation, browsergame_expert)
-  // carry zero GitHub tool definitions in their context; the six publishing
-  // agents carry only their own 3-14 tools instead of all 89.
-  // If an agent needs a NEW GitHub tool: add an allow rule to THAT agent's
-  // frontmatter — otherwise the call is permission-denied. Full analysis:
-  // mcp_tool_optimization_01.txt (outside the repo).
-  // ---------------------------------------------------------------------------
-  "permissions": [
-    { "action": "github_*", "resource": "*", "effect": "deny" },
-    { "action": "gh-projects_*", "resource": "*", "effect": "deny" }
-  ]
 }

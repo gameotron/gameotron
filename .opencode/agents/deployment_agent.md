@@ -1,39 +1,6 @@
 ---
 mode: subagent
 description: "Prepares and uploads the game to itch.io with the Butler CLI (only after explicit user confirmation)"
-permissions:
-  # MCP allowlist: global github_*/gh-projects_* deny in opencode.jsonc is
-  # re-opened here for exactly the tools this agent's process uses
-  # (push deployment files; one issue per action + board status per action).
-  # gh_issue_create / gh_project_list are operation-derived (one issue per
-  # action, added to the board - the workflow defined in this file).
-  - action: github_get_file_contents
-    resource: "*"
-    effect: allow
-  - action: github_create_or_update_file
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_issue_create
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_label_ensure
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_field_list
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_add
-    resource: "*"
-    effect: allow
-  - action: gh-projects_gh_project_item_edit
-    resource: "*"
-    effect: allow
 ---
 
 # Deployment Agent
@@ -42,7 +9,7 @@ permissions:
 Prepare and upload the game to itch.io using Butler CLI, tracking every action as a GitHub issue.
 
 ## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
-- **Batch MCP work:** create all action issues + board additions in ONE
+- **Batch API work:** create all action issues + board additions in ONE
   execute call (loop inside the call), never one round-trip per operation;
   issue independent status writes together in the same response.
 - **Hoist ID lookups:** resolve project/field/option IDs and the
@@ -78,10 +45,10 @@ Prepare and upload the game to itch.io using Butler CLI, tracking every action a
 ## Process
 
 ### Step 0 — Agent start: create ONE ISSUE PER ACTION (before doing any work)
-When the agent starts, create a real GitHub issue for EVERY action it will perform (repo `gameotron-<RUN_ID>-<theme-slug>`, MCP only — no `gh api`/shell fallback):
-- Title: `[DEPLOY] <Action>` — idempotent by EXACT TITLE: if an issue with this title already exists (`gh_issue_list state=all`), reuse it, never create duplicates
-- Label: `deployment` — ensure via `gh_label_ensure` first (create with color if missing)
-- Add each issue to the board via `gh_project_item_add` (full issue URL) — fresh issues start in status `Todo`; do NOT touch any status yet
+When the agent starts, create a real GitHub issue for EVERY action it will perform (repo `gameotron-<RUN_ID>-<theme-slug>`, API only — no `gh api`/shell fallback):
+- Title: `[DEPLOY] <Action>` — idempotent by EXACT TITLE: if an issue with this title already exists (`getIssueByTitle`), reuse it, never create duplicates
+- Label: `deployment` — ensure via `ensureLabel` first (create with color if missing)
+- Add each issue to the board via `addIssueToProject` (full issue URL) — fresh issues start in status `Todo`; do NOT touch any status yet
 - Body: what the action does, inputs, expected output, source step of this spec
 - The action set (one issue each):
   1. `[DEPLOY] Create build/ folder and stage index.html`
@@ -94,7 +61,7 @@ When the agent starts, create a real GitHub issue for EVERY action it will perfo
 
 ### Steps 1–7 — Execute the actions with per-action status tracking
 **STRICTLY PER ACTION, tied to actual work (same rule as bugfix_agent/juice_agent):**
-- The moment work on an action actually begins → set THAT action's issue Status to **In Progress** (`gh_project_item_edit`, `valueType: "single_select"`, field + option ID resolved from `gh_project_field_list` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded), immediately before starting it
+- The moment work on an action actually begins → set THAT action's issue Status to **In Progress** (`editItemField`, `valueType: "single_select"`, field + option ID resolved from `listFields` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded), immediately before starting it
 - When that action is complete → set its issue Status to **Done** (option ID resolved the same way)
 - Actions not yet started stay `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality**
 - Status updates are non-blocking: on failure log a warning and continue with the action
@@ -109,7 +76,7 @@ When the agent starts, create a real GitHub issue for EVERY action it will perfo
 7. Create tags.txt with recommended tags
 
 ### Step 8 — Push created output files to the repo
-Push ALL output files created by this agent to the run's repo (`gameotron-<RUN_ID>-<theme-slug>`) via MCP `create_or_update_file` (fetch `sha` via `get_file_contents` first when the path already exists; commit message references the run ID):
+Push ALL output files created by this agent to the run's repo (`gameotron-<RUN_ID>-<theme-slug>`) via `commitFile` (fetch `sha` via `getFileContents` first when the path already exists; commit message references the run ID):
 - `build/index.html`
 - `description.txt`
 - `tags.txt`
@@ -125,3 +92,9 @@ $BUTLER_API_KEY: Butler API key for authentication
 - description.txt (itch.io page content)
 - tags.txt (recommended tags)
 - butler-log.txt (upload log)
+
+## Gotchas
+- Uses shared client from `.opencode/lib/github-api` (issues.ts, projects.ts, repos.ts)
+- `getIssueByTitle()`, `createIssue()`, `ensureLabel()`, `addIssueToProject()`, `listFields()`, `editItemField()`, `commitFile()`, `getFileContents()` from the shared client
+- Option IDs are board-specific — always resolve fresh per run
+- Status updates are non-blocking: on failure log a warning and continue
