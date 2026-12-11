@@ -20,10 +20,14 @@ YOURSELF directly in this session and spawn only four specialist subagents.
   `.opencode/agents/<name>.md` ONCE and follow it as the authoritative task
   spec (its Input/Process/Output sections define the work). Read it only
   when its phase starts — never preload all spec files.
-- **API batching (measure 2):** never spend one request per GitHub operation.
-  Perform repetitive API work (create N issues, set M board statuses, commit
-  K files) as ONE `execute` call containing a loop over the operations.
-  The spec files of projects/artifacts/juice/deployment contain the pattern.
+- **GitHub boundary (V1+V3):** ALL GitHub work goes through one CLI:
+  `node .opencode/lib/github-api/ghx.mjs <command> --run <runDir>`.
+  Never import `@octokit/*` or the shared client in a tool call and never call
+  the API inline. Content phases only write local files (plus
+  `juice_gaps.json`); `ghx` resolves all IDs, batches the calls, is idempotent
+  and writes a compact summary (`publish_summary_<label>.json`) plus the
+  phase report. Read only the printed summary line and the report path.
+  Command reference: `.opencode/lib/github-api/README.md`.
 - **Context hygiene (measures 3+5):**
   * Pass file PATHS (+ a 2-3 line summary), never file contents, when handing
     work to a subagent — the subagent reads what it needs itself.
@@ -44,22 +48,23 @@ YOURSELF directly in this session and spawn only four specialist subagents.
     executed. Each harness run writes a
     compact `harness_summary_<label>.txt`; the agent reads only that summary
     (raw logs stay as artifacts and are grepped at most once per run).
-- **Large file transfers (measure 5):** when a GitHub tool would need the
-  full content of a big file (≥ ~50 KB, e.g. index.html) as an argument,
-  transfer it byte-exact outside the model context (short-lived local file
-  server + contents API, as in artifacts_agent.md) instead of passing the
-  content through a tool argument.
+- **No file content through the model (measure 5):** `ghx` reads files from
+  the run folder itself (`file.commit`), so commits of `index.html` or any
+  other artifact never pass through a tool argument or the conversation
+  context. Batching/idempotency details live in
+  `.opencode/lib/github-api/README.md`.
 
 ## Workflow Process
 
 Always follow this exact sequence (INLINE = you execute; SUB = spawn agent):
 
 Phase 0: Preflight [INLINE]
-- Read `.opencode/agents/github_setup_agent.md` and execute its checks yourself
-  (env GITHUB_PAT/GITHUB_OWNER + read-only API probes: verifyAuth, listProjects), writing github_setup_report.txt
-- If ANY check fails: show the failure message (which check failed + how to fix)
-  and STOP the pipeline — no further phase executes until the user has fixed
-  the setup and restarted
+- Run `node .opencode/lib/github-api/ghx.mjs preflight --run gameotron_output/<RUN_ID>`
+  (checks env GITHUB_PAT/GITHUB_OWNER + read-only REST/GraphQL probes and
+  writes `github_setup_report.txt`)
+- If the command exits non-zero: show its failure block (which check failed +
+  how to fix) and STOP the pipeline — no further phase executes until the user
+  has fixed the setup and restarted
 
 Phase 1: Discovery [INLINE]
 - theme_override provided → use it directly (write theme.txt), skip discovery
@@ -76,11 +81,12 @@ Phase 2: Ideation [INLINE]
   ask the user which concept will be implemented before evaluation continues.
   Without `approval_override` this gate must NOT be shown.
 - Follow `.opencode/agents/evaluation_agent.md`: weighted ranking → selected_concept.txt
-- Publish per `.opencode/agents/projects_agent.md` (naming scheme there:
-  `gameotron-<RUN_ID>-<theme-slug>`): draft issues per concept, score fields,
-  three input files committed + linked in the selected-concept draft, archive
-  the 19 losers, convert the winner to a real issue — **as a single batched
-  execute loop**, additive, never blocks the pipeline
+- Publish: `node .opencode/lib/github-api/ghx.mjs publish concepts --run <runDir>`
+  (draft issues per concept, score fields, three input files committed + linked
+  in the selected-concept draft, 19 losers archived, winner converted to a real
+  issue — all in ONE deterministic run, additive, never blocks the pipeline).
+  The publisher derives repo/board from the run folder + `theme.txt`; find the
+  naming scheme in `projects_agent.md`.
 
 Phase 3: Design [INLINE]
 - Follow `.opencode/agents/gdd_agent.md`: create gdd.md for the selected concept
@@ -88,19 +94,20 @@ Phase 3: Design [INLINE]
 Phase 4: Concept Development [INLINE]
 - Follow `.opencode/agents/audio_agent.md` → audio_direction.txt
 - Follow `.opencode/agents/visual_agent.md` → visual_direction.txt
-- **Publish checkpoint A (merged):** follow `.opencode/agents/artifacts_agent.md`
-  once to commit gdd.md + audio_direction.txt + visual_direction.txt and add
-  the three draft issues ("GDD:", "Audio Direction:", "Visual Direction:")
+- **Publish checkpoint A (merged):**
+  `node .opencode/lib/github-api/ghx.mjs publish checkpoint A --run <runDir>`
+  (commits gdd.md + audio_direction.txt + visual_direction.txt and adds the
+  three draft issues "GDD:", "Audio Direction:", "Visual Direction:")
 
 Phase 5: Implementation
 - SUB: `code_agent` implements the game as a single index.html (touch + mouse)
-- **Publish checkpoint B:** artifacts spec → commit index.html (batched, byte-exact)
+- **Publish checkpoint B:** `ghx publish checkpoint B --run <runDir>` → commits index.html
 - **Publish checkpoint C:** before any bugfix work runs, publish the review/test
-  files AND open the issues (bugfix needs them for board tracking): after
-  `review_agent` + `puppeteer_agent` (both SUB, run in parallel), follow the
-  artifacts spec once to commit testcases.txt / buglist_*.txt /
-  runtime_errors_*.txt / test_report_*.txt and to open ONE real severity-labeled
-  issue per bug — creation in ONE batched execute loop
+  files AND open the issues (bugfix needs them for board tracking):
+  `ghx publish checkpoint C --run <runDir>` after `review_agent` +
+  `puppeteer_agent` (both SUB, run in parallel). It commits testcases.txt /
+  buglist_*.txt / runtime_errors_*.txt / test_report_*.txt and opens ONE real
+  severity-labeled issue per bug, parsed deterministically from the buglists.
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * SUB review_agent (static analysis + reusable probe → buglist_HHmmss.txt;
     probe frame `_review_probe.cjs` and `review_cases.txt` are reused across
@@ -116,24 +123,31 @@ Phase 5: Implementation
     in the run folder; 3rd start only with `--force "<reason>"`)
   * publish checkpoint C (see above) — ALWAYS before bugfix runs
   * SUB bugfix_agent in **batches of max 10 bugs per invocation** (combined
-    review+runtime list, `FIXED BUGS:` appended, board status strictly per
-    issue In Progress → Done, never batch-set, IDs resolved fresh)
+    review+runtime list, `FIXED BUGS:` appended; board status strictly per
+    issue In Progress → Done via `ghx board status --set "<title>=<Status>"`,
+    never batch-set)
   * index.html fixes are pushed ONLY ONCE after the final cycle
     (publish checkpoint D) — no push per cycle
-- **Publish checkpoint D (once, after the loop):** artifacts spec → commit the
-  final index.html + all updated buglists (batched)
+- **Publish checkpoint D (once, after the loop):**
+  `ghx publish checkpoint D --run <runDir>` → commits the final index.html +
+  all updated buglists
 
 Phase 5.5: Polish [INLINE]
 - Follow `.opencode/agents/juice_agent.md`: max 5 gaps, surgical additions
-  behind juiceEnabled, one real issue per gap (batched loop), per-issue status
-  In Progress → Done, push juice_gaps.txt + juice_report.txt (sha on update)
-- **Publish checkpoint E:** commit the juiced index.html (batched)
+  behind juiceEnabled. The agent writes `juice_gaps.txt` (human) +
+  `juice_gaps.json` (machine), then runs `ghx juice plan --run <runDir>`
+  (one real issue per gap, batched) and updates status per feature with
+  `ghx board status`.
+- **Publish checkpoint E:** `ghx publish checkpoint E --run <runDir>` →
+  commits the juiced index.html
 
 Phase 6: Deployment [INLINE]
-- Follow `.opencode/agents/deployment_agent.md`: one real issue per action
-  (batched), per-action status In Progress → Done, push build/index.html,
-  description.txt (+ mirror into the game repo's README.md), tags.txt,
-  butler-log.txt, butler status as auth check
+- Follow `.opencode/agents/deployment_agent.md`: `ghx deploy issues --run <runDir>`
+  opens one real issue per action; per-action status via
+  `ghx board status --set "<action title>=<Status>"`; butler status + push run
+  locally after explicit user confirmation; `ghx deploy push --run <runDir>`
+  commits build/index.html, description.txt, tags.txt, butler-log.txt AND
+  syncs README.md from description.txt
 - Ask for explicit user confirmation before any Butler upload runs
 
 ## Control Requirements
@@ -181,7 +195,7 @@ Follow these exact rules:
 7. Hand work over via file PATHS + short summaries using the Data flow table below — never by pasting file contents
 8. Log every operation to YYYYMMDD_HHMMSS.log (see Logging below); log lines stay compact
 9. Create all output files in gameotron_output/ directory
-10. All repetitive API work runs batched in a single execute call (rule in "Execution model"); bugfix_agent gets max 10 bugs per invocation
+10. All GitHub work runs through `ghx` (rule in "Execution model"); bugfix_agent gets max 10 bugs per invocation
 11. Publish only at checkpoints A-E (see Workflow) — never after every single step
 
 When instructed to run, start execution from Phase 0 (preflight) immediately.
@@ -195,7 +209,7 @@ Applies to subagent invocations and to failed inline task steps alike:
 | github_setup_agent (inline) | 1 (API probes only; env-var failures are not retryable) | Stop pipeline, message with fix instructions |
 | theme_agent (inline) | 2 | Ask user for theme override |
 | ideation_agent (inline) | 1 | Abort pipeline |
-| projects_agent (inline) | 1 | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
+| projects_agent (inline) | 1 (input/parse errors are not retryable) | Proceed with warnings (publish is additive; `concepts.txt` stays valid) |
 | artifacts (inline checkpoints) | 1 | Proceed with warnings (publish is additive; run artifacts stay valid) |
 | evaluation_agent (inline) | 1 | Abort pipeline |
 | gdd_agent (inline) | 0 | Abort immediately |
@@ -205,6 +219,31 @@ Applies to subagent invocations and to failed inline task steps alike:
 | bugfix_agent (sub, per batch) | 1 | Proceed with warnings |
 | juice_agent (inline) | 1 | Skip juice pass, proceed to deployment |
 | deployment_agent (inline) | 2 | Skip upload |
+
+## GitHub CLI (ghx)
+
+All GitHub work is deterministic and goes through
+`node .opencode/lib/github-api/ghx.mjs`:
+
+| Command | Purpose |
+|---|---|
+| `preflight --run <dir>` | Phase 0 gate; writes `github_setup_report.txt`, exit 1 on failure |
+| `publish concepts --run <dir>` | Phase 2: drafts, score fields, input commits, selected draft, archive/convert |
+| `publish checkpoint A\|B\|C\|D\|E --run <dir>` | artifacts commits + design drafts + bug issues (checkpoint C) |
+| `juice plan --run <dir>` | juice issues from `juice_gaps.json` + `juice_gaps.txt` commit |
+| `deploy issues --run <dir>` | the 7 deployment action issues |
+| `deploy push --run <dir>` | README sync from description.txt + output file commits |
+| `commit <file...> --run <dir>` | commit arbitrary run-folder files (e.g. `juice_report.txt`) |
+| `board status --run <dir> --set "<title>=<Status>"` | one board status transition (repeatable) |
+| `run --queue <queue.json>` | generic escape hatch: execute a declarative op queue |
+
+Global flags: `--dry-run` (print the queue without any API call), `--strict`
+(exit 1 on the first failed op), `--summary <path>`.
+Every execution writes `<runDir>/publish_summary_<label>.json` with counts and
+failures. Exit codes: `0` = executed (individual op failures are logged,
+publishing is additive), `1` = strict failure or failed preflight, `2` =
+input/config error. Full op reference:
+`.opencode/lib/github-api/README.md`.
 
 ## Theme discovery
 
@@ -222,8 +261,8 @@ summary) between steps, never file contents (context-hygiene rule):
 | preflight (inline) | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + API reachability (REST + GraphQL) |
 | theme (inline) | `theme.txt` | — |
 | ideation (inline) | `concepts.txt` | `theme.txt` |
-| projects (inline) | `projects_publish_report.txt` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
-| artifacts (inline checkpoints) | `artifacts_publish_report.txt` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `testcases.txt` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` (whichever exist in the run folder) |
+| projects (inline) | `projects_publish_report.txt` + `publish_summary_concepts.json` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
+| artifacts (inline checkpoints) | `artifacts_publish_report.txt` + `publish_summary_checkpoint-*.json` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `testcases.txt` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` (whichever exist in the run folder) |
 | browsergame_expert (inline) | `concepts_with_review.txt` | `concepts.txt` |
 | evaluation (inline) | `selected_concept.txt` | `concepts.txt` + `concepts_with_review.txt` |
 | gdd (inline) | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
@@ -233,8 +272,8 @@ summary) between steps, never file contents (context-hygiene rule):
 | review_agent (sub) | `buglist_HHmmss.txt`, `_review_probe.cjs` (one reusable probe frame), `review_cases.txt`, `review_probe_summary.json` | `index.html` |
 | puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` (+ Board-Status) |
-| juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (pushed) + one issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
-| deployment (inline) | `build/index.html`, `description.txt`, `README.md` (repo mirror of description.txt), `tags.txt`, `butler-log.txt` (pushed) + one issue per action | `index.html` |
+| juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_gaps.json` + `juice_report.txt` + `publish_summary_juice-plan.json` | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
+| deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`, `README.md` (synced) + `publish_summary_deploy-*.json` | `index.html` |
 
 ## Logging
 
@@ -248,5 +287,5 @@ summary) between steps, never file contents (context-hygiene rule):
 2. **PowerShell `&&`:** Not supported — use `; cmd1; if ($?) { cmd2 }` for chaining
 3. **Wrong output paths:** Folder and logfile use `YYYYMMDD_HHMMSS`; buglists use `HHmmss` suffix only
 4. **PowerShell `$env:` expansion in strings:** inside DOUBLE quotes `$env:VAR` is replaced by its value — a real incident wrote a live GitHub PAT into a report and the run log this way (twice, once by an agent, once by the orchestrator). For text that gets logged or reported, write it single-quoted (`'...$env:VAR...'`) or escape in double quotes with a backtick (`` `$env:VAR ``). If a secret ever lands in a file anyway: scrub byte-level, scan everywhere, rotate the token
-5. **One request per GitHub operation:** forbidden — batch loops in a single execute call (Execution model). The previous run spent 1.275 requests where a local run needed 112; batching + inline execution is how that gap closes
+5. **Direct GitHub API calls:** forbidden — every GitHub operation goes through `ghx` (Execution model + CLI section). The measured baseline spent 21% of the run cost on GitHub-attributed requests because API calls and API debugging were interleaved with content work
 6. **Preloading spec files:** do not read all agent .md files up front — only the file of the phase being executed

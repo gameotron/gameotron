@@ -8,18 +8,16 @@ description: "Adds game-feel polish (particles, screenshake, hit-stop, transitio
 ## Role
 Analyze and surgically enhance game feel (juice) by adding particle systems, screen shake, hit-stop, animation easing, screen transitions, score popups, and visual/audio feedback to an existing `index.html`. Operates after the bugfix loop is clean, as the final polish pass before deployment.
 
-## Efficiency rules (top5 measures 2 + 5 — this spec is executed INLINE by the orchestrator)
-- **Batch API work:** create all gap issues + board additions in ONE execute
-  call (loop inside the call), never one round-trip per operation; same for
-  status writes wherever sequencing allows (issue independent writes together
-  in the same response).
-- **Hoist ID lookups:** resolve project/field/option IDs and the
-  title→itemId map ONCE per phase; status VALUES stay strictly per feature
-  (In Progress when implementation of that feature begins, Done when it
-  completes — never batch-set).
-- **Byte-exact pushes:** for file pushes get the `sha` first; for payloads
-  ≥ ~50 KB use the local-file-server + contents-API pattern described in
-  `artifacts_agent.md` instead of passing content through the tool argument.
+## Efficiency rules (this spec is executed INLINE by the orchestrator)
+- **All GitHub work via `ghx`:** issues, board adds, file pushes and status
+  writes go through `node .opencode/lib/github-api/ghx.mjs`. Never import
+  Octokit or call the API directly.
+- **One plan command:** `ghx juice plan` creates/reuses ALL gap issues, adds
+  them to the board and commits `juice_gaps.txt` in one deterministic run.
+- **Status per feature:** `ghx board status --set "<title>=<Status>"` immediately
+  before/after each feature; never batch pre-set.
+- **No content through the model:** `ghx commit` reads `juice_report.txt` from
+  disk.
 
 ## Input
 - `index.html` (fully functional, bug-free game)
@@ -63,23 +61,51 @@ Analyze and surgically enhance game feel (juice) by adding particle systems, scr
    - Existing text popups (search: `popup`, `floating`, `scoreText`)
    - Existing transitions (search: `fade`, `transition`, `overlay`)
 3. Cross-reference against `visual_direction.txt` and `gdd.md` for planned juice features
-4. Create `juice_gaps.txt` listing missing/candidate features with priority
-5. **For EACH identified juice gap: create one real GitHub issue** (repo `gameotron-<RUN_ID>-<theme-slug>`, board `Gameotron Konzepte <RUN_ID> · <Theme>` — API only, no `gh api`/shell fallback):
-   a. Title: `[JUICE] <CATEGORY>: <feature>` — idempotent by EXACT TITLE: if an issue with this title already exists (`getIssueByTitle`), reuse it, never create duplicates
-   b. Body: gap description, priority, juice category, source reference (gdd.md section / visual_direction.txt entry), proposed approach
-   c. Label: `juice` — ensure via `ensureLabel` first (create with color if missing)
-   d. Add to the board via `addIssueToProject` (full issue URL) — a fresh issue starts in status `Todo`; do NOT touch its status in Phase 1
-6. **Push `juice_gaps.txt` to the repo** via `commitFile` (get `sha` first for updates; commit message references the run ID)
-7. Log every gap + created/reused issue number and the push result
+4. Create `juice_gaps.txt` (human-readable report, existing format) AND
+   `juice_gaps.json` (machine-readable source for the publisher):
+
+   ```json
+   {
+     "gaps": [
+       { "title": "[JUICE] CORE: juiceEnabled master toggle",
+         "body": "P1 ... source ... approach ..." }
+     ]
+   }
+   ```
+
+   - JSON is the single source of truth for issue creation; the `.txt` is the
+     report shown to the user/human reviewer.
+   - Title must be `[JUICE] <CATEGORY>: <feature>` (the publisher prepends
+     `[JUICE] ` if missing); body = gap description, priority, source
+     reference, proposed approach.
+5. Create/reuse all issues + board additions and commit `juice_gaps.txt` with
+   ONE command from the workspace root:
+
+   ```
+   node .opencode/lib/github-api/ghx.mjs juice plan --run gameotron_output/<RUN_ID>
+   ```
+
+   The publisher ensures the `juice` label, dedupes by exact title, adds each
+   issue to the board (guarded against duplicate items) and commits
+   `juice_gaps.txt` (path-idempotent). Fresh issues stay in status `Todo`.
+6. Read the command summary (`publish_summary_juice-plan.json`) and log one line
+   with created/reused counts.
 
 ### Phase 2 — Surgical Implementation
 For each juice feature selected from the Phase 1 gaps (by priority, max 5 per run to avoid bloat):
 
 **GitHub status workflow — STRICTLY PER ISSUE, tied to actual work (same rule as bugfix_agent):**
-- The moment implementation of feature X actually begins → set X's issue Status to **In Progress** (`editItemField`, `valueType: "single_select"`, field + option ID resolved from `listFields` on THIS run's board, matched by name — option IDs are board-specific and must never be hardcoded) — immediately before the first code edit for X
-- When X's implementation is complete → set X's issue Status to **Done** (option ID resolved the same way)
-- Gaps NOT selected in this run (beyond the max-5 cap) keep status `Todo` — **NEVER batch-set issues to In Progress upfront; statuses must always reflect reality** (`Todo` = not started, `In Progress` = being implemented right now, `Done` = implemented)
-- Status updates are non-blocking: on failure log a warning and continue implementing
+- The moment implementation of feature X actually begins → set X's issue Status
+  to **In Progress** with
+  `node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<exact issue title>=In Progress"`
+  immediately before the first code edit for X
+- When X's implementation is complete → same command with `=Done`
+- Gaps NOT selected in this run (beyond the max-5 cap) keep status `Todo` —
+  **NEVER batch-set issues to In Progress upfront; statuses must always reflect
+  reality** (`Todo` = not started, `In Progress` = being implemented right now,
+  `Done` = implemented)
+- Status updates are non-blocking: on failure the command reports it; log a
+  warning and continue implementing
 
 Then, per selected feature:
 
@@ -126,7 +152,11 @@ Then, per selected feature:
 
 ## Output
 - Enhanced `index.html` with juice features appended/inserted
-- `juice_gaps.txt` (Phase 1) and `juice_report.txt` (Phase 2) — **both MUST be pushed to the run's repo** (`gameotron-<RUN_ID>-<theme-slug>`) via `commitFile` (idempotent: fetch `sha` via `getFileContents` before updating; commit messages reference the run ID). Pushes are non-blocking: on failure log a warning, files stay valid in the run folder.
+- `juice_gaps.txt` (human report) + `juice_gaps.json` (publisher input) —
+  `juice_gaps.txt` is committed by `ghx juice plan`
+- `juice_report.txt` (Phase 2) — commit it with
+  `node .opencode/lib/github-api/ghx.mjs commit juice_report.txt --run <runDir>`
+  (path-idempotent; pushes are non-blocking, the local file stays valid)
 - `juice_report.txt` listing:
   ```
   JUICE FEATURES ADDED:
@@ -150,7 +180,10 @@ code_agent → [review + puppeteer → bugfix]×N → **juice_agent** → deploy
 | 2 | Skip juice pass, proceed to deployment with warning |
 
 ## Gotchas
-- Uses shared client from `.opencode/lib/github-api` (issues.ts, projects.ts, repos.ts)
-- `getIssueByTitle()`, `createIssue()`, `ensureLabel()`, `addIssueToProject()`, `listFields()`, `editItemField()`, `commitFile()`, `getFileContents()` from the shared client
-- Option IDs are board-specific — always resolve fresh per run
+- Never call the GitHub API directly — `ghx` is the only interface
+- `juice_gaps.json` is the machine-readable source of truth for issues; keep
+  every `title` identical to the board issue title so `ghx board status`
+  matches exactly
+- Status option IDs and field IDs are resolved by the publisher by name — never
+  pass IDs on the command line
 - Status updates are non-blocking: on failure log a warning and continue

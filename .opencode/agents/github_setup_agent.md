@@ -1,6 +1,6 @@
 ---
 mode: subagent
-description: "Preflight (Phase 0): verifies GITHUB_PAT / GITHUB_OWNER and GitHub API reachability; stops the pipeline on failure"
+description: "Preflight (Phase 0): verifies GITHUB_PAT / GITHUB_OWNER and GitHub API reachability via ghx; stops the pipeline on failure"
 ---
 
 # GitHub Setup Agent — Preflight Check
@@ -20,24 +20,19 @@ Phase 0 (run start, before Phase 1 Discovery):
 ## Input
 - env: `GITHUB_PAT` (classic PAT, scopes: `repo`, `project`)
 - env: `GITHUB_OWNER` (GitHub user or org login that owns repo + project)
+- run folder `gameotron_output/<RUN_ID>/` (report target)
 
-## Capabilities
-- Environment variable presence validation
-- GitHub API reachability probing (live, read-only calls)
-- Auth/scope verification
-- Preflight gate: stop the run before any phase executes on a broken setup
+## Process (one command)
 
-## Process (checks in order)
+Run from the workspace root:
 
-Execute the preflight verification using the shared GitHub API client (`.opencode/lib/github-api`):
-
-```javascript
-// In the execute call, import and run:
-import { verifyPreflight } from '../../lib/github-api/auth.js';
-const result = await verifyPreflight();
+```
+node .opencode/lib/github-api/ghx.mjs preflight --run gameotron_output/<RUN_ID>
 ```
 
-The `verifyPreflight()` function performs:
+This is the only preflight implementation. It calls `verifyPreflight()` in the
+shared library, which performs:
+
 1. **Env `GITHUB_PAT`** — present and non-empty
    - report ONLY `set` (optionally length, e.g. `set (len 40)`) — **NEVER print,
      log or commit the value** (credential rule: presence only)
@@ -45,7 +40,7 @@ The `verifyPreflight()` function performs:
 2. **Env `GITHUB_OWNER`** — present and non-empty
    - value may be reported (it is a public login, not a secret)
    - `MISSING` → failure
-3. **GitHub REST API reachable** — live probe: `octokit.rest.users.getAuthenticated()` must return a login
+3. **GitHub REST API reachable** — live probe: `getAuthenticated()` must return a login
    - call throws / error response → `NOT REACHABLE`
 4. **GitHub GraphQL API (Projects v2) reachable** — live probe: list projects via GraphQL
    - must succeed and confirm the `project` scope
@@ -53,12 +48,15 @@ The `verifyPreflight()` function performs:
 5. **Consistency (warning only, not fatal):** `getAuthenticated().login` ≠ `GITHUB_OWNER`
    → warn in report/log (both may still be valid for org-owned projects)
 
+The command writes `github_setup_report.txt` itself and prints the same block.
+Read only the printed block — do not re-run probes or import the client directly.
+
 ## Failure behavior (REQUIRED)
 
-If ANY check (1–4) fails, the agent must:
+If the command exits non-zero (any check 1–4 failed), the agent must:
 
-1. **Output a clear message block** listing exactly which check(s) failed and how
-   to fix each one:
+1. **Output the command's message block** listing exactly which check(s) failed
+   and how to fix each one:
    - `GITHUB_PAT`: set it in the current PowerShell session —
      `$env:GITHUB_PAT = "<classic PAT with scopes: repo, project>"`
      (never store it in repo files, never commit it)
@@ -70,7 +68,7 @@ If ANY check (1–4) fails, the agent must:
 3. Return normally (no crash/exception): the failure is recorded in the report file
 
 ## Output
-- `github_setup_report.txt` in the run folder:
+- `github_setup_report.txt` in the run folder (written by `ghx preflight`):
   ```
   GITHUB SETUP CHECK — Run: YYYYMMDD_HHMMSS
   - GITHUB_PAT:    set (len 40) | MISSING
@@ -96,9 +94,9 @@ If ANY check (1–4) fails, the agent must:
 ## Gotchas
 - **NEVER print, log or commit the PAT value** — presence/length only; the report
   file must not contain the secret in any form
-- All probes are READ-ONLY (`getAuthenticated`, `listProjects`) — the
-  preflight never writes to GitHub
+- All probes are READ-ONLY — the preflight never writes to GitHub
 - Reachability ≠ auth: API can be reachable while the PAT is invalid or lacks
   scopes — the live probe covers both
 - Do not hardcode credentials anywhere — only `$env:GITHUB_PAT` / `$env:GITHUB_OWNER`
-- Uses shared client from `.opencode/lib/github-api` (Octokit.js + GraphQL)
+- Never call the API directly or import the client — `ghx preflight` is the only
+  interface, just like every other GitHub operation in this workspace
