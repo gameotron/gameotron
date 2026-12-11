@@ -39,7 +39,9 @@ YOURSELF directly in this session and spawn only four specialist subagents.
     tablet/mobile run only when the user explicitly asked for them at run start.
     It must reuse the previous cycle's harness and is
     limited to 2 harness-debug iterations per cycle; after that it reports
-    the state and continues with what executed.
+    the state and continues with what executed. Each harness run writes a
+    compact `harness_summary_<label>.txt`; the agent reads only that summary
+    (raw logs stay as artifacts and are grepped at most once per run).
 - **Large file transfers (measure 5):** when a GitHub tool would need the
   full content of a big file (≥ ~50 KB, e.g. index.html) as an argument,
   transfer it byte-exact outside the model context (short-lived local file
@@ -102,7 +104,8 @@ Phase 5: Implementation
   * SUB puppeteer_agent in parallel — it generates `testcases.txt` itself each
     cycle (STANDARD + GDD sections, every test one line; format in
     puppeteer_agent.md) and writes runtime_errors_HHmmss.txt +
-    test_report_HHmmss.txt (1:1 per plan line). Inputs: PATHS to gdd.md +
+    test_report_HHmmss.txt (1:1 per plan line) + `harness_summary_<label>.txt`
+    per harness run. Inputs: PATHS to gdd.md +
     index.html + the requested viewports (default: desktop). It reuses the
     previous harness (max 2 debug iterations)
   * publish checkpoint C (see above) — ALWAYS before bugfix runs
@@ -221,7 +224,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | visual (inline) | `visual_direction.txt` | `gdd.md` |
 | code_agent (sub) | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
 | review_agent (sub) | `buglist_HHmmss.txt` | `index.html` |
-| puppeteer_agent (sub) | `testcases.txt` (auto-generated complete test plan, regenerated each cycle), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
+| puppeteer_agent (sub) | `testcases.txt` (auto-generated complete test plan, regenerated each cycle), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (pushed) + one issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
 | deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt` (pushed) + one issue per action | `index.html` |
