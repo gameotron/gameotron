@@ -1,0 +1,606 @@
+// Phase builders: turn run-folder artifacts into a publish queue.
+//
+// Everything in this module is pure (fs reads + string parsing only) so the
+// `ghx` CLI can build a queue with `--dry-run` WITHOUT loading the GitHub
+// client (which requires credentials at import time).
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import type { PublishOp, PublishSummary } from './publisher.js';
+
+export const README_START = '<!-- GAMEOTRON:DESCRIPTION:START -->';
+export const README_END = '<!-- GAMEOTRON:DESCRIPTION:END -->';
+
+export interface RunContext {
+  runDir: string;
+  runId: string;
+  theme: string;
+  slug: string;
+  owner: string;
+  repo: string;
+  board: string;
+  date: string;
+}
+
+export interface Concept {
+  n: number;
+  text: string;
+  hookLine: string;
+}
+
+export interface ExpertScore {
+  hook: number | null;
+  touch: number | null;
+  theme: number | null;
+  notes: string;
+}
+
+export interface ScoringRow {
+  total: number;
+  rank: number;
+}
+
+export interface ParsedBug {
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  title: string;
+  block: string;
+}
+
+const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
+
+export function deriveRun(runDir: string): RunContext {
+  const abs = path.resolve(runDir);
+  const runId = path.basename(abs);
+  if (!/^\d{8}_\d{6}$/.test(runId)) {
+    throw new Error(`run folder must end with YYYYMMDD_HHMMSS: ${abs}`);
+  }
+
+  let theme = '';
+  const themeFile = path.join(abs, 'theme.txt');
+  if (fs.existsSync(themeFile)) {
+    theme = fs.readFileSync(themeFile, 'utf8').replace(/^\uFEFF/, '').trim();
+  }
+
+  const slug = theme
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  const repo = slug ? `gameotron-${runId}-${slug}` : `gameotron-${runId}`;
+  const board = theme
+    ? `Gameotron Konzepte ${runId} · ${theme}`
+    : `Gameotron Konzepte ${runId}`;
+  const date = `${runId.slice(0, 4)}-${runId.slice(4, 6)}-${runId.slice(6, 8)}`;
+
+  return {
+    runDir: abs,
+    runId,
+    theme,
+    slug,
+    owner: process.env.GITHUB_OWNER || '',
+    repo,
+    board,
+    date,
+  };
+}
+
+export function parseConcepts(text: string): Concept[] {
+  const concepts: Concept[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^(\d{1,2})\.\s+(.+)$/);
+    if (!match) continue;
+    const body = match[2].trim();
+    const hookLine = (body.split(':')[0] || body).slice(0, 60).trim();
+    concepts.push({ n: parseInt(match[1], 10), text: body, hookLine });
+  }
+  return concepts;
+}
+
+export function parseExpertScores(text: string): Record<number, ExpertScore> {
+  const scores: Record<number, ExpertScore> = {};
+  const parts = text.split(/CONCEPT #(\d+)/);
+  for (let i = 1; i < parts.length; i += 2) {
+    const n = parseInt(parts[i], 10);
+    const block = parts[i + 1] || '';
+    const grab = (key: string): number | null => {
+      const m = block.match(new RegExp(`${key}:\\s*(\\d)`));
+      return m ? parseInt(m[1], 10) : null;
+    };
+    const notesMatch = block.match(/EXPERT NOTES:\s*([\s\S]*?)(?=\n\s*CONCEPT #|\nEND OF|$)/);
+    scores[n] = {
+      hook: grab('HOOK'),
+      touch: grab('TOUCH-FRIENDLINESS'),
+      theme: grab('THEME INTEGRATION'),
+      notes: (notesMatch ? notesMatch[1] : '').trim().replace(/\s*\n\s*/g, ' '),
+    };
+  }
+  return scores;
+}
+
+export function parseScoringTable(text: string): Record<number, ScoringRow> {
+  const rows: Record<number, ScoringRow> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(
+      /^\|\s*#(\d+)\s+[^|]*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|\s*(\d+)\s*\|/
+    );
+    if (!match) continue;
+    rows[parseInt(match[1], 10)] = {
+      total: parseFloat(match[5]),
+      rank: parseInt(match[6], 10),
+    };
+  }
+  return rows;
+}
+
+export function parseWinner(text: string): number | null {
+  const match = text.match(/WINNING CONCEPT:\s*#(\d+)/);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+export function parseBuglist(text: string): ParsedBug[] {
+  // Everything after "FIXED BUGS:" belongs to an earlier batch.
+  const relevant = text.split('FIXED BUGS:')[0];
+  const lines = relevant.split(/\r?\n/);
+  const starts: number[] = [];
+  lines.forEach((line, index) => {
+    if (/^\[(CRITICAL|HIGH|MEDIUM|LOW)\]/.test(line)) starts.push(index);
+  });
+
+  const bugs: ParsedBug[] = [];
+  for (let k = 0; k < starts.length; k++) {
+    const start = starts[k];
+    const end = k + 1 < starts.length ? starts[k + 1] : lines.length;
+    const block = lines.slice(start, end).join('\n').replace(/\s+$/, '');
+    const match = block.match(/^\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s*([^\n]*)/);
+    if (!match) continue;
+    const severity = match[1] as ParsedBug['severity'];
+    const title = `[${severity}] ${match[2].trim()}`.replace(/\s+/g, ' ').slice(0, 200);
+    bugs.push({ severity, title, block });
+  }
+  return bugs;
+}
+
+export function mergeReadmeContent(
+  current: string | null,
+  description: string,
+  startMarker = README_START,
+  endMarker = README_END
+): string {
+  const block = `${startMarker}\n${description.replace(/\s+$/, '')}\n${endMarker}`;
+  if (!current) return `${block}\n`;
+
+  const start = current.indexOf(startMarker);
+  const end = current.indexOf(endMarker);
+  if (start !== -1 && end !== -1 && start < end) {
+    const before = current.slice(0, start);
+    const after = current.slice(end + endMarker.length);
+    return `${before}${block}${after}`;
+  }
+
+  return `${current.replace(/\s+$/, '')}\n\n${block}\n`;
+}
+
+function readRequired(runDir: string, file: string): string {
+  const full = path.join(runDir, file);
+  if (!fs.existsSync(full)) throw new Error(`missing input file: ${file}`);
+  const text = fs.readFileSync(full, 'utf8');
+  if (!text.trim()) throw new Error(`input file is empty: ${file}`);
+  return text;
+}
+
+function readOptional(runDir: string, file: string): string | null {
+  const full = path.join(runDir, file);
+  if (!fs.existsSync(full)) return null;
+  return fs.readFileSync(full, 'utf8');
+}
+
+function listRunFiles(runDir: string, exact: string[], prefixes: string[]): string[] {
+  const present = fs.readdirSync(runDir);
+  return present
+    .filter((file) => exact.includes(file) || prefixes.some((p) => file.startsWith(p)))
+    .sort();
+}
+
+function commitOp(runDir: string, repo: string, file: string, message: string, optional = false): PublishOp {
+  return {
+    op: 'file.commit',
+    repo,
+    path: file,
+    source: path.join(runDir, file),
+    message,
+    optional,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: concepts, scores, selected concept
+// ---------------------------------------------------------------------------
+
+export function buildConceptsOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const conceptsText = readRequired(runDir, 'concepts.txt');
+  const reviewText = readRequired(runDir, 'concepts_with_review.txt');
+  const selectedText = readRequired(runDir, 'selected_concept.txt');
+
+  const concepts = parseConcepts(conceptsText);
+  if (concepts.length !== 20) {
+    throw new Error(`expected 20 concepts in concepts.txt, parsed ${concepts.length}`);
+  }
+  const scores = parseExpertScores(reviewText);
+  const totals = parseScoringTable(selectedText);
+  const winner = parseWinner(selectedText) ?? 1;
+
+  const ops: PublishOp[] = [
+    { op: 'repo.ensure', repo: ctx.repo },
+    { op: 'project.ensure', title: ctx.board },
+  ];
+
+  const fields: Array<['NUMBER' | 'TEXT', string]> = [
+    ['NUMBER', 'HOOK'],
+    ['NUMBER', 'TOUCH-FRIENDLINESS'],
+    ['NUMBER', 'THEME INTEGRATION'],
+    ['TEXT', 'EXPERT NOTES'],
+    ['NUMBER', 'TOTAL SCORE'],
+    ['NUMBER', 'RANK'],
+  ];
+  for (const [dataType, name] of fields) {
+    ops.push({ op: 'project.field.ensure', project: ctx.board, name, dataType });
+  }
+
+  for (const concept of concepts) {
+    const nn = String(concept.n).padStart(2, '0');
+    ops.push({
+      op: 'draft.ensure',
+      project: ctx.board,
+      title: `Konzept ${nn}: ${concept.hookLine}`,
+      titlePrefix: `Konzept ${nn}:`,
+      body: concept.text,
+    });
+  }
+
+  for (const concept of concepts) {
+    const nn = String(concept.n).padStart(2, '0');
+    const score = scores[concept.n] || { hook: null, touch: null, theme: null, notes: '' };
+    const row = totals[concept.n] || { total: 0, rank: 0 };
+    const values: Array<[string, string | number, 'number' | 'text']> = [
+      ['HOOK', score.hook ?? 0, 'number'],
+      ['TOUCH-FRIENDLINESS', score.touch ?? 0, 'number'],
+      ['THEME INTEGRATION', score.theme ?? 0, 'number'],
+      ['EXPERT NOTES', score.notes, 'text'],
+      ['TOTAL SCORE', row.total, 'number'],
+      ['RANK', row.rank, 'number'],
+    ];
+    for (const [field, value, valueType] of values) {
+      ops.push({
+        op: 'item.field.set',
+        project: ctx.board,
+        titlePrefix: `Konzept ${nn}:`,
+        field,
+        value,
+        valueType,
+      });
+    }
+  }
+
+  for (const [file, message] of [
+    ['concepts.txt', `Add ideation concepts (run ${ctx.runId})`],
+    ['concepts_with_review.txt', `Add expert review scores (run ${ctx.runId})`],
+    ['selected_concept.txt', `Add selected concept (run ${ctx.runId})`],
+  ] as const) {
+    ops.push(commitOp(runDir, ctx.repo, file, message));
+  }
+
+  const titleMatch = selectedText.match(/CONCEPT TITLE:\s*(.+)/);
+  const selectedTitle = titleMatch ? titleMatch[1].trim() : `Concept #${winner}`;
+  const attachments = [
+    selectedText,
+    '---',
+    `Anhänge (im Repo ${ctx.repo}, committet von projects_agent):`,
+    '- selected_concept.txt  (diese Datei)',
+    `  https://github.com/${ctx.owner}/${ctx.repo}/blob/main/selected_concept.txt`,
+    '- concepts.txt (20 Ideation-Konzepte)',
+    `  https://github.com/${ctx.owner}/${ctx.repo}/blob/main/concepts.txt`,
+    '- concepts_with_review.txt (Experten-Scores)',
+    `  https://github.com/${ctx.owner}/${ctx.repo}/blob/main/concepts_with_review.txt`,
+    '---',
+    `Quelle: evaluation_agent · Run: ${ctx.runId} · Status: Selected`,
+    '',
+  ].join('\n');
+
+  ops.push({
+    op: 'draft.ensure',
+    project: ctx.board,
+    title: `Ausgewähltes Konzept: ${selectedTitle}`,
+    titlePrefix: 'Ausgewähltes Konzept:',
+    body: attachments,
+  });
+
+  const winnerNN = String(winner).padStart(2, '0');
+  ops.push({
+    op: 'item.archive',
+    project: ctx.board,
+    titlePrefix: 'Konzept ',
+    keepPrefixes: [`Konzept ${winnerNN}:`],
+  });
+  ops.push({
+    op: 'draft.convert',
+    project: ctx.board,
+    repo: ctx.repo,
+    titlePrefix: `Konzept ${winnerNN}:`,
+  });
+
+  return ops;
+}
+
+// ---------------------------------------------------------------------------
+// Checkpoints A-E (artifacts)
+// ---------------------------------------------------------------------------
+
+export type Checkpoint = 'A' | 'B' | 'C' | 'D' | 'E';
+
+const CHECKPOINT_FILES: Record<Checkpoint, { exact: string[]; prefixes: string[] }> = {
+  A: { exact: ['gdd.md', 'audio_direction.txt', 'visual_direction.txt'], prefixes: [] },
+  B: { exact: ['index.html'], prefixes: [] },
+  C: {
+    exact: ['testcases.txt'],
+    prefixes: ['buglist_', 'runtime_errors_', 'test_report_'],
+  },
+  D: { exact: ['index.html'], prefixes: ['buglist_'] },
+  E: { exact: ['index.html'], prefixes: [] },
+};
+
+const DESIGN_DRAFTS: Array<{ file: string; prefix: string; source: string }> = [
+  { file: 'gdd.md', prefix: 'GDD:', source: 'gdd_agent' },
+  { file: 'audio_direction.txt', prefix: 'Audio Direction:', source: 'audio_agent' },
+  { file: 'visual_direction.txt', prefix: 'Visual Direction:', source: 'visual_agent' },
+];
+
+export function buildCheckpointOps(runDir: string, checkpoint: Checkpoint): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const spec = CHECKPOINT_FILES[checkpoint];
+  if (!spec) throw new Error(`unknown checkpoint: ${checkpoint}`);
+
+  const files = listRunFiles(runDir, spec.exact, spec.prefixes);
+  const bugs =
+    checkpoint === 'C'
+      ? listRunFiles(runDir, [], ['buglist_']).flatMap((file) =>
+          parseBuglist(fs.readFileSync(path.join(runDir, file), 'utf8')).map((bug) => ({
+            ...bug,
+            file,
+          }))
+        )
+      : [];
+  const drafts =
+    checkpoint === 'A'
+      ? DESIGN_DRAFTS.filter((draft) => files.includes(draft.file))
+      : [];
+
+  if (files.length === 0 && bugs.length === 0) {
+    return [];
+  }
+
+  const ops: PublishOp[] = [{ op: 'repo.ensure', repo: ctx.repo }];
+  if (drafts.length > 0 || bugs.length > 0) {
+    ops.push({ op: 'project.ensure', title: ctx.board });
+  }
+
+  for (const file of files) {
+    const message =
+      file === 'index.html'
+        ? `Update index.html (checkpoint ${checkpoint}, run ${ctx.runId})`
+        : `Update ${file} (checkpoint ${checkpoint}, run ${ctx.runId})`;
+    ops.push(commitOp(runDir, ctx.repo, file, message));
+  }
+
+  for (const draft of drafts) {
+    const content = fs.readFileSync(path.join(runDir, draft.file), 'utf8');
+    let title = `${draft.prefix} ${ctx.date}`;
+    if (draft.file === 'gdd.md') {
+      const heading = content.match(/^#\s+(.+)$/m);
+      title = `${draft.prefix} ${heading ? heading[1].trim() : ctx.date}`;
+    }
+    ops.push({
+      op: 'draft.ensure',
+      project: ctx.board,
+      title,
+      titlePrefix: draft.prefix,
+      body: `${content}\n---\nQuelle: ${draft.source} · Run: ${ctx.runId} · Status: Published\n`,
+    });
+  }
+
+  const labelColors: Record<string, string> = {
+    CRITICAL: 'd73a4a',
+    HIGH: 'e99695',
+    MEDIUM: 'fbca04',
+    LOW: '0e8a16',
+  };
+  for (const bug of bugs) {
+    ops.push({
+      op: 'issue.ensure',
+      repo: ctx.repo,
+      title: bug.title,
+      body: `${bug.block}\n\n---\nQuelle: review_agent · Run: ${ctx.runId} · Buglist: ${bug.file}\n`,
+      labels: [bug.severity],
+      labelColors,
+      addToProject: ctx.board,
+    });
+  }
+
+  return ops;
+}
+
+// ---------------------------------------------------------------------------
+// Juice, deployment, generic commits, board status
+// ---------------------------------------------------------------------------
+
+interface JuiceGap {
+  title: string;
+  body?: string;
+}
+
+export function parseJuiceGaps(text: string): JuiceGap[] {
+  const parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as JuiceGap[] | { gaps?: JuiceGap[] };
+  const gaps = Array.isArray(parsed) ? parsed : parsed.gaps || [];
+  return gaps
+    .filter((gap) => gap && typeof gap.title === 'string' && gap.title.trim())
+    .map((gap) => ({ title: gap.title.trim(), body: gap.body || '' }));
+}
+
+export function buildJuicePlanOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const gapsText = readRequired(runDir, 'juice_gaps.json');
+  const gaps = parseJuiceGaps(gapsText);
+  if (gaps.length === 0) throw new Error('juice_gaps.json contains no gaps');
+
+  const ops: PublishOp[] = [
+    { op: 'repo.ensure', repo: ctx.repo },
+    { op: 'project.ensure', title: ctx.board },
+  ];
+  for (const gap of gaps) {
+    const title = gap.title.startsWith('[JUICE]') ? gap.title : `[JUICE] ${gap.title}`;
+    ops.push({
+      op: 'issue.ensure',
+      repo: ctx.repo,
+      title,
+      body: `${gap.body}\n\n---\nQuelle: juice_agent · Run: ${ctx.runId} · Status: Todo\n`,
+      labels: ['juice'],
+      labelColors: { juice: 'ff9f1c' },
+      labelDescriptions: { juice: 'game-feel polish (juice_agent)' },
+      addToProject: ctx.board,
+    });
+  }
+  if (fs.existsSync(path.join(runDir, 'juice_gaps.txt'))) {
+    ops.push(commitOp(runDir, ctx.repo, 'juice_gaps.txt', `Add juice_gaps.txt (run ${ctx.runId})`));
+  }
+  return ops;
+}
+
+export const DEPLOY_ACTIONS: Array<[string, string]> = [
+  [
+    '[DEPLOY] Create build/ folder and stage index.html',
+    'Copy the final juiced index.html into run folder build/ as the upload payload. Source: deployment_agent steps 1-2.',
+  ],
+  [
+    '[DEPLOY] Generate description.txt and repo README.md',
+    'itch.io page text (game name, theme, genre, controls, tech notes) plus the README mirror of description.txt. Source: deployment_agent step 3.',
+  ],
+  [
+    '[DEPLOY] Verify Butler authentication (butler status)',
+    'Run `butler status` with $BUTLER_API_KEY to confirm auth before any push. Source: deployment_agent step 4.',
+  ],
+  [
+    '[DEPLOY] Upload game to itch.io via Butler push',
+    '`butler push build/ <user>/<project>:html5` - REQUIRES EXPLICIT USER CONFIRMATION, never runs without it. Source: deployment_agent step 5.',
+  ],
+  [
+    '[DEPLOY] Write butler-log.txt with upload result',
+    'Record the butler push output/exit code in butler-log.txt. Source: deployment_agent step 6.',
+  ],
+  ['[DEPLOY] Create tags.txt', 'Recommended itch.io tags for the game. Source: deployment_agent step 7.'],
+  [
+    '[DEPLOY] Push output files to the GitHub repo',
+    'commitFile build/index.html, description.txt, tags.txt, butler-log.txt and sync README.md. Source: deployment_agent step 8.',
+  ],
+];
+
+export function buildDeployIssueOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const ops: PublishOp[] = [
+    { op: 'repo.ensure', repo: ctx.repo },
+    { op: 'project.ensure', title: ctx.board },
+  ];
+  for (const [title, body] of DEPLOY_ACTIONS) {
+    ops.push({
+      op: 'issue.ensure',
+      repo: ctx.repo,
+      title,
+      body: `${body}\n\n---\nQuelle: deployment_agent · Run: ${ctx.runId} · Status: Todo\n`,
+      labels: ['deployment'],
+      labelColors: { deployment: '1d76db' },
+      labelDescriptions: { deployment: 'itch.io deployment actions (deployment_agent)' },
+      addToProject: ctx.board,
+    });
+  }
+  return ops;
+}
+
+export function buildDeployPushOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const files = ['build/index.html', 'description.txt', 'tags.txt', 'butler-log.txt'];
+  const ops: PublishOp[] = [{ op: 'repo.ensure', repo: ctx.repo }];
+  if (fs.existsSync(path.join(runDir, 'description.txt'))) {
+    ops.push({
+      op: 'readme.sync',
+      repo: ctx.repo,
+      source: path.join(runDir, 'description.txt'),
+      message: `Sync README from description.txt (run ${ctx.runId})`,
+    });
+  }
+  for (const file of files) {
+    if (!fs.existsSync(path.join(runDir, file))) continue;
+    ops.push(commitOp(runDir, ctx.repo, file, `Add ${file} (run ${ctx.runId})`));
+  }
+  return ops;
+}
+
+export function buildCommitOps(runDir: string, files: string[]): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const ops: PublishOp[] = [{ op: 'repo.ensure', repo: ctx.repo }];
+  for (const file of files) {
+    if (!fs.existsSync(path.join(runDir, file))) continue;
+    ops.push(commitOp(runDir, ctx.repo, file, `Update ${file} (run ${ctx.runId})`));
+  }
+  return ops;
+}
+
+export interface StatusUpdate {
+  title: string;
+  status: string;
+}
+
+export function buildBoardStatusOps(runDir: string, updates: StatusUpdate[]): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  return updates.map((update) => ({
+    op: 'issue.status',
+    project: ctx.board,
+    title: update.title,
+    status: update.status,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Reporting
+// ---------------------------------------------------------------------------
+
+export function renderReport(title: string, ctx: RunContext, summary: PublishSummary): string {
+  const counts = Object.entries(summary.counts)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `  ${key}: ${value}`);
+
+  return [
+    `${title} - Run: ${ctx.runId}`,
+    `Theme:   ${ctx.theme || '(none)'}`,
+    `Repo:    https://github.com/${ctx.owner}/${ctx.repo}`,
+    `Project: ${ctx.board}`,
+    '',
+    `Result:  ok=${summary.ops.ok} failed=${summary.ops.failed} (${summary.durationMs} ms)`,
+    'Counts:',
+    ...(counts.length ? counts : ['  (none)']),
+    '',
+    'Errors:',
+    ...(summary.errors.length
+      ? summary.errors.slice(0, 20).map((e) => `  [${e.index}] ${e.label}: ${e.message}`)
+      : ['  (none)']),
+    '',
+  ].join('\n');
+}
+
+export function formatSummaryLine(summary: PublishSummary, summaryPath?: string): string {
+  const suffix = summaryPath ? ` -> ${summaryPath}` : '';
+  return (
+    `[ghx] ${summary.label} · run ${summary.runId || '?'} · ` +
+    `ops=${summary.ops.total} ok=${summary.ops.ok} failed=${summary.ops.failed}` +
+    `${suffix}`
+  );
+}

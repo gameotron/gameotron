@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+// ghx — the single GitHub interface for Gameotron agents.
+//
+// Agents call this CLI instead of importing the Octokit client. Every command
+// builds a deterministic queue, optionally prints it (--dry-run), executes it
+// and writes a compact JSON summary. File contents never transit the model
+// context: commits read the files straight from the run folder.
+//
+// Usage:
+//   node .opencode/lib/github-api/ghx.mjs preflight --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs publish concepts --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs publish checkpoint A --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs juice plan --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs deploy issues --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs deploy push --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs commit <file...> --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<title>=<Status>"
+//   node .opencode/lib/github-api/ghx.mjs run --queue <queue.json>
+//
+// Global flags: --dry-run  --strict  --summary <path>  --label <name>
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const distDir = path.join(__dirname, 'dist');
+
+function fail(message, code = 2) {
+  console.error(`[ghx] ERROR: ${message}`);
+  process.exit(code);
+}
+
+function loadPhase() {
+  return import(pathToFileURL(path.join(distDir, 'phase.js')).href);
+}
+
+async function loadPublisher() {
+  if (!fs.existsSync(path.join(distDir, 'publisher.js'))) {
+    fail('dist/publisher.js is missing — run: npm run build (in .opencode/lib/github-api)');
+  }
+  return import(pathToFileURL(path.join(distDir, 'publisher.js')).href);
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = { sets: [], files: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--dry-run') flags.dryRun = true;
+    else if (arg === '--strict') flags.strict = true;
+    else if (arg === '--run') flags.run = argv[++i];
+    else if (arg === '--summary') flags.summary = argv[++i];
+    else if (arg === '--label') flags.label = argv[++i];
+    else if (arg === '--queue') flags.queue = argv[++i];
+    else if (arg === '--set') flags.sets.push(argv[++i]);
+    else if (arg === '--title') flags.title = argv[++i];
+    else if (arg === '--status') flags.status = argv[++i];
+    else if (arg === '--action') flags.action = argv[++i];
+    else if (arg === '--state') flags.state = argv[++i];
+    else if (arg.startsWith('--')) fail(`unknown flag: ${arg}`);
+    else positional.push(arg);
+  }
+  return { positional, flags };
+}
+
+function requireRun(flags) {
+  if (!flags.run) fail('missing --run <gameotron_output/YYYYMMDD_HHMMSS>');
+  const runDir = path.resolve(flags.run);
+  if (!fs.existsSync(runDir)) fail(`run folder not found: ${runDir}`);
+  return runDir;
+}
+
+function summaryPath(runDir, label, flags) {
+  if (flags.summary) return path.resolve(flags.summary);
+  const safe = label.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
+  return path.join(runDir, `publish_summary_${safe}.json`);
+}
+
+function printSummary(summary, summaryFile) {
+  console.log(
+    `[ghx] ${summary.label} · run ${summary.runId || '?'} · ` +
+      `ops ${summary.ops.total} ok=${summary.ops.ok} failed=${summary.ops.failed} · ` +
+      `${summary.durationMs} ms`
+  );
+  console.log(`[ghx] summary: ${summaryFile}`);
+  for (const error of summary.errors.slice(0, 5)) {
+    console.log(`[ghx] FAILED [${error.index}] ${error.label}: ${error.message}`);
+  }
+  if (summary.errors.length > 5) {
+    console.log(`[ghx] ... ${summary.errors.length - 5} more failures in the summary file`);
+  }
+}
+
+async function execute({ label, runDir, ops, flags, reportTitle, reportFile, repo, project, runId }) {
+  const phase = await loadPhase();
+  const publisher = await loadPublisher();
+
+  if (flags.dryRun) {
+    console.log(
+      JSON.stringify(
+        {
+          command: label,
+          runId,
+          repo,
+          project,
+          ops: ops.length,
+          queue: ops,
+        },
+        null,
+        2
+      )
+    );
+    return 0;
+  }
+
+  const summary = await publisher.runOps(ops, {
+    baseDir: runDir,
+    label,
+    runId,
+    repo,
+    project,
+    strict: Boolean(flags.strict),
+    dryRun: false,
+  });
+
+  const outFile = summaryPath(runDir, label, flags);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, JSON.stringify(summary, null, 2), 'utf8');
+
+  if (reportFile && reportTitle) {
+    const ctx = phase.deriveRun(runDir);
+    fs.writeFileSync(
+      path.join(runDir, reportFile),
+      phase.renderReport(reportTitle, ctx, summary),
+      'utf8'
+    );
+    console.log(`[ghx] report: ${path.join(runDir, reportFile)}`);
+  }
+
+  printSummary(summary, outFile);
+  return summary.ops.failed > 0 && flags.strict ? 1 : 0;
+}
+
+async function commandPreflight(runDir, flags) {
+  const phase = await loadPhase();
+  const ctx = phase.deriveRun(runDir);
+  if (flags.dryRun) {
+    console.log(`[ghx] preflight would check GITHUB_PAT, GITHUB_OWNER, REST + GraphQL reachability for run ${ctx.runId}`);
+    return 0;
+  }
+  const { verifyPreflight } = await import(pathToFileURL(path.join(distDir, 'auth.js')).href);
+  const result = await verifyPreflight();
+
+  const passed =
+    result.pat.present &&
+    result.owner.present &&
+    result.github.reachable &&
+    result.projects.reachable &&
+    result.projects.projectScope;
+
+  const lines = [
+    `GITHUB SETUP CHECK — Run: ${ctx.runId}`,
+    `- GITHUB_PAT:     ${result.pat.present ? `set (len ${result.pat.length})` : 'MISSING'}`,
+    `- GITHUB_OWNER:   ${result.owner.present ? `set (${result.owner.value})` : 'MISSING'}`,
+    `- GitHub REST:    ${result.github.reachable ? `reachable (login=${result.github.login})` : `NOT REACHABLE: ${result.github.error}`}`,
+    `- GitHub GraphQL: ${result.projects.reachable ? `reachable (account=${result.projects.account}, project scope ${result.projects.projectScope ? 'ok' : 'MISSING'})` : `NOT REACHABLE: ${result.projects.error}`}`,
+    `- consistency:    ${
+      result.consistency.match
+        ? 'getAuthenticated().login == GITHUB_OWNER'
+        : `MISMATCH (${result.consistency.warning || 'owner differs'})`
+    }`,
+    `RESULT: ${passed ? 'PASS — pipeline may continue' : 'FAIL — pipeline stopped (fix the items above and restart the run)'}`,
+    '',
+  ];
+  fs.writeFileSync(path.join(runDir, 'github_setup_report.txt'), lines.join('\n'), 'utf8');
+  console.log(lines.join('\n'));
+  return passed ? 0 : 1;
+}
+
+function parseSet(value) {
+  const at = value.indexOf('=');
+  if (at === -1) fail(`--set expects "<title>=<Status>", got: ${value}`);
+  return { title: value.slice(0, at).trim(), status: value.slice(at + 1).trim() };
+}
+
+async function main() {
+  const { positional, flags } = parseArgs(process.argv.slice(2));
+  const command = positional[0];
+  const sub = positional[1];
+  const phase = await loadPhase();
+
+  if (!command || command === 'help' || command === '--help') {
+    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | run --queue <file>');
+    return 0;
+  }
+
+  if (command === 'preflight') {
+    return commandPreflight(requireRun(flags), flags);
+  }
+
+  if (command === 'run') {
+    if (!flags.queue) fail('missing --queue <file>');
+    const queueFile = path.resolve(flags.queue);
+    if (!fs.existsSync(queueFile)) fail(`queue not found: ${queueFile}`);
+    const raw = JSON.parse(fs.readFileSync(queueFile, 'utf8').replace(/^\uFEFF/, ''));
+    const ops = Array.isArray(raw) ? raw : raw.ops;
+    if (!Array.isArray(ops)) fail('queue must be an array or { "ops": [...] }');
+    const baseDir = path.dirname(queueFile);
+    const label = flags.label || path.basename(queueFile, '.json');
+    const publisher = await loadPublisher();
+    if (flags.dryRun) {
+      console.log(JSON.stringify({ command: 'run', ops: ops.length, queue: ops }, null, 2));
+      return 0;
+    }
+    const summary = await publisher.runOps(ops, {
+      baseDir,
+      label,
+      strict: Boolean(flags.strict),
+    });
+    const outFile = summaryPath(baseDir, label, flags);
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, JSON.stringify(summary, null, 2), 'utf8');
+    printSummary(summary, outFile);
+    return summary.ops.failed > 0 && flags.strict ? 1 : 0;
+  }
+
+  const runDir = requireRun(flags);
+  const ctx = phase.deriveRun(runDir);
+
+  if (command === 'publish' && sub === 'concepts') {
+    const ops = phase.buildConceptsOps(runDir);
+    return execute({
+      label: 'concepts',
+      runDir,
+      ops,
+      flags,
+      reportTitle: 'PROJECTS PUBLISH REPORT',
+      reportFile: 'projects_publish_report.txt',
+      repo: ctx.repo,
+      project: ctx.board,
+      runId: ctx.runId,
+    });
+  }
+
+  if (command === 'publish' && sub === 'checkpoint') {
+    const checkpoint = (positional[2] || '').toUpperCase();
+    if (!['A', 'B', 'C', 'D', 'E'].includes(checkpoint)) {
+      fail('publish checkpoint needs A, B, C, D or E');
+    }
+    const ops = phase.buildCheckpointOps(runDir, checkpoint);
+    if (ops.length === 0) {
+      console.log(`[ghx] checkpoint ${checkpoint}: no files to publish (nothing to do)`);
+      return 0;
+    }
+    return execute({
+      label: `checkpoint-${checkpoint}`,
+      runDir,
+      ops,
+      flags,
+      reportTitle: `ARTIFACTS PUBLISH REPORT (checkpoint ${checkpoint})`,
+      reportFile: 'artifacts_publish_report.txt',
+      repo: ctx.repo,
+      project: ctx.board,
+      runId: ctx.runId,
+    });
+  }
+
+  if (command === 'juice' && sub === 'plan') {
+    const ops = phase.buildJuicePlanOps(runDir);
+    return execute({
+      label: 'juice-plan',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'deploy' && sub === 'issues') {
+    const ops = phase.buildDeployIssueOps(runDir);
+    return execute({
+      label: 'deploy-issues',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'deploy' && sub === 'push') {
+    const ops = phase.buildDeployPushOps(runDir);
+    return execute({
+      label: 'deploy-push',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'commit') {
+    const files = positional.slice(1);
+    if (files.length === 0) fail('commit needs at least one file path (relative to the run folder)');
+    const ops = phase.buildCommitOps(runDir, files);
+    return execute({
+      label: 'commit',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'board' && sub === 'status') {
+    const updates = flags.sets.map(parseSet);
+    if (flags.title && flags.status) {
+      updates.push({ title: flags.title, status: flags.status });
+    }
+    if (updates.length === 0) fail('board status needs --set "<title>=<Status>"');
+    const ops = phase.buildBoardStatusOps(runDir, updates);
+    return execute({
+      label: 'board-status',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  fail(`unknown command: ${command} ${sub || ''}`);
+}
+
+main().catch((error) => {
+  console.error(`[ghx] ERROR: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(2);
+});

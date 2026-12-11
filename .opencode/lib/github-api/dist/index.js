@@ -22,6 +22,8 @@ __exportStar(require("./repos.js"), exports);
 __exportStar(require("./projects.js"), exports);
 __exportStar(require("./issues.js"), exports);
 __exportStar(require("./auth.js"), exports);
+__exportStar(require("./publisher.js"), exports);
+__exportStar(require("./phase.js"), exports);
 // Convenience function to get all clients at once
 const client_js_1 = require("./client.js");
 function createClients() {

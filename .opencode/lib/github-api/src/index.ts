@@ -6,6 +6,8 @@ export * from './repos.js';
 export * from './projects.js';
 export * from './issues.js';
 export * from './auth.js';
+export * from './publisher.js';
+export * from './phase.js';
 
 // Convenience function to get all clients at once
 import { createRestClient, createGraphQLClient, getGitHubOwner, withRetry, formatError } from './client.js';
