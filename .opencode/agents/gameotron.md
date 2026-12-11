@@ -132,7 +132,8 @@ Phase 5.5: Polish [INLINE]
 Phase 6: Deployment [INLINE]
 - Follow `.opencode/agents/deployment_agent.md`: one real issue per action
   (batched), per-action status In Progress → Done, push build/index.html,
-  description.txt, tags.txt, butler-log.txt, butler status as auth check
+  description.txt (+ mirror into the game repo's README.md), tags.txt,
+  butler-log.txt, butler status as auth check
 - Ask for explicit user confirmation before any Butler upload runs
 
 ## Control Requirements
@@ -233,7 +234,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_report.txt` (pushed) + one issue per gap | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
-| deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt` (pushed) + one issue per action | `index.html` |
+| deployment (inline) | `build/index.html`, `description.txt`, `README.md` (repo mirror of description.txt), `tags.txt`, `butler-log.txt` (pushed) + one issue per action | `index.html` |
 
 ## Logging
 
