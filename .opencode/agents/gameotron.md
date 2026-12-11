@@ -37,9 +37,11 @@ YOURSELF directly in this session and spawn only four specialist subagents.
     context per batch), never the whole buglist at once.
   * For `puppeteer_agent`: runtime tests default to the DESKTOP viewport only;
     tablet/mobile run only when the user explicitly asked for them at run start.
-    It must reuse the previous cycle's harness and is
-    limited to 2 harness-debug iterations per cycle; after that it reports
-    the state and continues with what executed. Each harness run writes a
+    It must reuse the previous cycle's harness and has a
+    hard budget of 2 harness process starts per cycle, enforced by the harness
+    counter; a 3rd start needs `--force "<reason>"`, which is recorded in the
+    log and report. After that it reports the state and continues with what
+    executed. Each harness run writes a
     compact `harness_summary_<label>.txt`; the agent reads only that summary
     (raw logs stay as artifacts and are grepped at most once per run).
 - **Large file transfers (measure 5):** when a GitHub tool would need the
@@ -108,7 +110,8 @@ Phase 5: Implementation
     test_report_HHmmss.txt (1:1 per plan line) + `harness_summary_<label>.txt`
     per harness run. Inputs: PATHS to gdd.md +
     index.html + the requested viewports (default: desktop). It reuses the
-    previous harness (max 2 debug iterations)
+    previous harness with a hard budget of 2 process starts per cycle (counter
+    in the run folder; 3rd start only with `--force "<reason>"`)
   * publish checkpoint C (see above) — ALWAYS before bugfix runs
   * SUB bugfix_agent in **batches of max 10 bugs per invocation** (combined
     review+runtime list, `FIXED BUGS:` appended, board status strictly per

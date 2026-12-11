@@ -165,6 +165,59 @@ Reading path for this agent:
    Never read the whole log, never grep for `PASS`, never re-read the report to
    rebuild counts the summary already contains.
 
+## Harness run budget (hard limit: 2 per cycle)
+
+The limit is **2 harness process starts per cycle**, counted and enforced by the
+harness itself — not by the agent's good intentions. A "run" is any invocation
+of `harness.js` that executes test cases, full or filtered (`ONLY=<id>`,
+`VPONLY=<viewport>`, …). `--help`/`--list` do not count.
+
+Mechanics:
+- The harness keeps a counter per cycle in the run folder, e.g.
+  `.harness_runs_cycle<n>.json` → `{ "count": 2, "forced": [] }`.
+- The counter is written **at process start**, before any test executes, so a
+  crashing harness still consumes budget (no infinite crash-debug loop).
+- On the 3rd start of the same cycle the harness exits non-zero with:
+  `HARNESS BUDGET EXHAUSTED (2/2). Mark remaining failures BLOCKED with reason.`
+  It must not run the tests.
+- Exceptions require an explicit `--force "<reason>"`. The reason is mandatory
+  (non-empty), gets appended to the counter file, appears in the harness log and
+  in `test_report_HHmmss.txt` (`BUDGET OVERRIDE: <reason>`). Without a reason the
+  run is refused exactly like an unforced 3rd start.
+- The budget resets per cycle (`cycle 2` and `cycle 3` each get 2), never per
+  session, and never by copying/renaming the harness. Using a copy to reset the
+  counter is a spec violation.
+- When the budget is exhausted: unexecuted plan lines become `BLOCKED` with
+  reason `harness budget exhausted (2/2)`, never `SKIPPED` and never `PASS`.
+  Report the state and continue with what executed.
+
+Reference counter logic (adapt names to the run folder):
+
+```js
+const fs = require('fs');
+const path = require('path');
+const budget = 2;
+const forceIdx = process.argv.indexOf('--force');
+const forceReason = forceIdx >= 0 ? (process.argv[forceIdx + 1] || '').trim() : '';
+const stateFile = path.join(RUN_DIR, `.harness_runs_cycle${CYCLE}.json`);
+const state = fs.existsSync(stateFile)
+  ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  : { count: 0, forced: [] };
+state.count += 1;
+if (forceReason) state.forced.push({ at: new Date().toISOString(), reason: forceReason });
+fs.writeFileSync(stateFile, JSON.stringify(state, null, 2)); // count first
+if (state.count > budget && !forceReason) {
+  console.error(`HARNESS BUDGET EXHAUSTED (${budget}/${budget}). `
+    + 'Mark remaining failures BLOCKED with reason. Use --force "<reason>" only for a real exception.');
+  process.exit(2);
+}
+```
+
+Why: each harness start costs at least `start + summary read` and previously
+turned into 3–4 model turns of log inspection. The measured run made 10 starts
+in cycle 2 despite the old prose rule. A code-enforced counter makes every start
+and every override visible and auditable instead of silent.
+
 ## Efficiency rules (top5 measure 4)
 - **Static plan:** `testcases.txt` is written once per run (cycle 1) and reused
   in every later cycle; only append missing cases with new IDs. Never spend a
@@ -172,9 +225,12 @@ Reading path for this agent:
 - **Reuse the harness:** keep the test-runner script of the previous cycle
   (same folder/pattern) and only adjust selectors/expectations for changed
   features — do not rewrite the harness from scratch each cycle.
-- **Max 2 harness-debug iterations per cycle:** if the harness itself fails
-  twice, stop debugging, mark the affected plan lines `BLOCKED` with the
-  reason, report the state and continue with the lines that executed.
+- **Hard harness budget:** at most 2 harness process starts per cycle, enforced
+  by the counter in `.harness_runs_cycle<n>.json` (see "Harness run budget").
+  A 3rd start is refused unless `--force "<reason>"` is given, and the reason is
+  recorded in the log and report. If the harness itself fails twice, stop
+  debugging, mark the affected plan lines `BLOCKED` with the reason, report the
+  state and continue with the lines that executed.
 - Batch shell/browser calls where independent (one request per test group,
   not per test line).
 - **No log archaeology:** after a harness run, the summary is the first and
@@ -188,7 +244,7 @@ Reading path for this agent:
 
 ## Process
 1. Cycle 1 only: generate `testcases.txt` from `gdd.md` + `index.html` (sections STANDARD + GDD per the rules above). Cycles 2+: reuse the existing plan, append missing cases only if the rules require it
-2. Set up headless browser with Puppeteer
+2. Set up headless browser with Puppeteer and verify the per-cycle harness counter (`.harness_runs_cycle<n>.json`); the harness refuses a 3rd start without `--force "<reason>"`
 3. Test at the requested viewport groups (default: desktop only):
    - Desktop: 1920x1080 and 800x600
    - Tablet: 768x1024 — only when explicitly requested
