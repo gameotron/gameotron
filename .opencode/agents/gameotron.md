@@ -144,11 +144,13 @@ Phase 5.5: Polish [INLINE]
 Phase 6: Deployment [INLINE]
 - Follow `.opencode/agents/deployment_agent.md`: `ghx deploy issues --run <runDir>`
   opens one real issue per action; per-action status via
-  `ghx board status --set "<action title>=<Status>"`; butler status + push run
-  locally after explicit user confirmation; `ghx deploy push --run <runDir>`
-  commits build/index.html, description.txt, tags.txt, butler-log.txt AND
-  syncs README.md from description.txt
-- Ask for explicit user confirmation before any Butler upload runs
+  `ghx board status --set "<action title>=<Status>"`
+- `ghx deploy push --run <runDir>` commits build/index.html, description.txt,
+  tags.txt, butler-log.txt AND syncs README.md from description.txt
+- Butler upload is **disabled by default**: the action issue is created but stays
+  `Todo`. After deployment finishes, print the hint:
+  `Butler upload is ready. Set BUTLER_API_KEY and run manually, or confirm to run now.`
+- Only run Butler push if the user explicitly confirms **in the current session**.
 
 Phase 7: Wrap-up [INLINE]
 - Always run `node .opencode/lib/github-api/ghx.mjs costs --run <runDir>` as the

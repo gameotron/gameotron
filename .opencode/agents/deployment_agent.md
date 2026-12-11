@@ -41,7 +41,13 @@ Prepare and upload the game to itch.io using Butler CLI, tracking every action a
 - Butler target: `username/project:html5` (placeholder — use the actual itch.io username/project supplied by the user or orchestrator)
 - Check authentication with `butler status` before attempting an upload
 
-## USER CONFIRMATION (REQUIRED):
+## BUTLER UPLOAD (DISABLED BY DEFAULT):
+- **Butler push is NOT executed by default.** The action issue `[DEPLOY] Upload game to itch.io via Butler push` is created but remains in status `Todo`.
+- After the rest of the deployment completes (issues, build/, description.txt, tags.txt, butler-log.txt, repo push), print a single hint line:
+  `Butler upload is ready. To upload: set BUTLER_API_KEY and run the Butler push command manually, or re-run with explicit confirmation.`
+- Only if the user explicitly confirms in the current session (not a previous one), run the Butler push and update the action issue to `Done`.
+
+## USER CONFIRMATION (REQUIRED for upload):
 - Never run `butler push` until the user has explicitly confirmed the deployment in the current session.
 
 ## Process

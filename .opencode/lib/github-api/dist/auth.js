@@ -5,8 +5,45 @@ exports.verifyAuth = verifyAuth;
 exports.checkRequiredScopes = checkRequiredScopes;
 exports.verifyPreflight = verifyPreflight;
 const client_js_1 = require("./client.js");
+const node_child_process_1 = require("node:child_process");
 const octokit = (0, client_js_1.createRestClient)();
 const owner = (0, client_js_1.getGitHubOwner)();
+/** Check if a command exists in PATH */
+function checkCommandInPath(command) {
+    try {
+        const isWindows = process.platform === 'win32';
+        const checkCmd = isWindows ? 'where' : 'which';
+        const out = (0, node_child_process_1.execFileSync)(checkCmd, [command], { encoding: 'utf8', shell: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const firstPath = out.trim().split(/\r?\n/)[0];
+        return { found: true, path: firstPath };
+    }
+    catch {
+        return { found: false, error: `${command} not found in PATH` };
+    }
+}
+/** Verify required tools are available in PATH */
+function verifyTools() {
+    const nodeCheck = checkCommandInPath('node');
+    const sqlite3Check = checkCommandInPath('sqlite3');
+    let nodeVersion;
+    if (nodeCheck.found) {
+        try {
+            nodeVersion = (0, node_child_process_1.execFileSync)('node', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+        }
+        catch { /* ignore */ }
+    }
+    let sqlite3Version;
+    if (sqlite3Check.found) {
+        try {
+            sqlite3Version = (0, node_child_process_1.execFileSync)('sqlite3', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+        }
+        catch { /* ignore */ }
+    }
+    return {
+        node: { found: nodeCheck.found, version: nodeVersion, error: nodeCheck.error },
+        sqlite3: { found: sqlite3Check.found, version: sqlite3Version, error: sqlite3Check.error },
+    };
+}
 /**
  * Verify GitHub authentication and return user info with scopes
  */
@@ -80,6 +117,7 @@ async function verifyPreflight() {
         github: { reachable: false, error: '' },
         projects: { reachable: false, projectScope: false, error: '' },
         consistency: { match: false },
+        tools: { node: { found: false }, sqlite3: { found: false } },
     };
     // Check PAT
     const pat = process.env.GITHUB_PAT;
@@ -89,6 +127,8 @@ async function verifyPreflight() {
     const ownerEnv = process.env.GITHUB_OWNER;
     result.owner.present = !!ownerEnv;
     result.owner.value = ownerEnv || '';
+    // Check required tools in PATH (always, even if PAT/Owner missing)
+    result.tools = verifyTools();
     if (!pat || !ownerEnv) {
         return result;
     }

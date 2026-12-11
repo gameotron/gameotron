@@ -151,7 +151,7 @@ async function commandPreflight(runDir, flags) {
   const phase = await loadPhase();
   const ctx = phase.deriveRun(runDir);
   if (flags.dryRun) {
-    console.log(`[ghx] preflight would check GITHUB_PAT, GITHUB_OWNER, REST + GraphQL reachability for run ${ctx.runId}`);
+    console.log(`[ghx] preflight would check GITHUB_PAT, GITHUB_OWNER, REST + GraphQL reachability, node, sqlite3 for run ${ctx.runId}`);
     return 0;
   }
 
@@ -167,17 +167,28 @@ async function commandPreflight(runDir, flags) {
   const { verifyPreflight } = await import(pathToFileURL(path.join(distDir, 'auth.js')).href);
   const result = await verifyPreflight();
 
+  const toolsOk = result.tools.node.found && result.tools.sqlite3.found;
   const passed =
     result.pat.present &&
     result.owner.present &&
+    toolsOk &&
     result.github.reachable &&
     result.projects.reachable &&
     result.projects.projectScope;
+
+  const nodeLine = result.tools.node.found
+    ? `node ${result.tools.node.version || ''} (ok)`
+    : `MISSING: ${result.tools.node.error}`;
+  const sqlite3Line = result.tools.sqlite3.found
+    ? `sqlite3 ${result.tools.sqlite3.version || ''} (ok)`
+    : `MISSING: ${result.tools.sqlite3.error} (costs.txt will not be generated)`;
 
   const lines = [
     `GITHUB SETUP CHECK — Run: ${ctx.runId}`,
     `- GITHUB_PAT:     ${result.pat.present ? `set (len ${result.pat.length})` : 'MISSING'}`,
     `- GITHUB_OWNER:   ${result.owner.present ? `set (${result.owner.value})` : 'MISSING'}`,
+    `- node:           ${nodeLine}`,
+    `- sqlite3:        ${sqlite3Line}`,
     `- GitHub REST:    ${result.github.reachable ? `reachable (login=${result.github.login})` : `NOT REACHABLE: ${result.github.error}`}`,
     `- GitHub GraphQL: ${result.projects.reachable ? `reachable (account=${result.projects.account}, project scope ${result.projects.projectScope ? 'ok' : 'MISSING'})` : `NOT REACHABLE: ${result.projects.error}`}`,
     `- consistency:    ${

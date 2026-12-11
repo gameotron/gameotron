@@ -2,9 +2,48 @@
 
 import { createRestClient, getGitHubOwner, withRetry, formatError } from './client.js';
 import type { GitHubAuth, GitHubError } from './types.js';
+import { execFileSync } from 'node:child_process';
 
 const octokit = createRestClient();
 const owner = getGitHubOwner();
+
+/** Check if a command exists in PATH */
+function checkCommandInPath(command: string): { found: boolean; path?: string; error?: string } {
+  try {
+    const isWindows = process.platform === 'win32';
+    const checkCmd = isWindows ? 'where' : 'which';
+    const out = execFileSync(checkCmd, [command], { encoding: 'utf8', shell: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const firstPath = out.trim().split(/\r?\n/)[0];
+    return { found: true, path: firstPath };
+  } catch {
+    return { found: false, error: `${command} not found in PATH` };
+  }
+}
+
+/** Verify required tools are available in PATH */
+function verifyTools(): { node: { found: boolean; version?: string; error?: string }; sqlite3: { found: boolean; version?: string; error?: string } } {
+  const nodeCheck = checkCommandInPath('node');
+  const sqlite3Check = checkCommandInPath('sqlite3');
+  
+  let nodeVersion: string | undefined;
+  if (nodeCheck.found) {
+    try {
+      nodeVersion = execFileSync('node', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+    } catch { /* ignore */ }
+  }
+  
+  let sqlite3Version: string | undefined;
+  if (sqlite3Check.found) {
+    try {
+      sqlite3Version = execFileSync('sqlite3', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+    } catch { /* ignore */ }
+  }
+  
+  return {
+    node: { found: nodeCheck.found, version: nodeVersion, error: nodeCheck.error },
+    sqlite3: { found: sqlite3Check.found, version: sqlite3Version, error: sqlite3Check.error },
+  };
+}
 
 /**
  * Verify GitHub authentication and return user info with scopes
@@ -84,6 +123,7 @@ export async function verifyPreflight(): Promise<{
   github: { reachable: boolean; login?: string; error?: string };
   projects: { reachable: boolean; account?: string; projectScope: boolean; error?: string };
   consistency: { match: boolean; warning?: string };
+  tools: { node: { found: boolean; version?: string; error?: string }; sqlite3: { found: boolean; version?: string; error?: string } };
 }> {
   const result: {
     pat: { present: boolean; length?: number };
@@ -91,12 +131,14 @@ export async function verifyPreflight(): Promise<{
     github: { reachable: boolean; login?: string; error?: string };
     projects: { reachable: boolean; account?: string; projectScope: boolean; error?: string };
     consistency: { match: boolean; warning?: string };
+    tools: { node: { found: boolean; version?: string; error?: string }; sqlite3: { found: boolean; version?: string; error?: string } };
   } = {
     pat: { present: false, length: 0 },
     owner: { present: false, value: '' },
     github: { reachable: false, error: '' },
     projects: { reachable: false, projectScope: false, error: '' },
     consistency: { match: false },
+    tools: { node: { found: false }, sqlite3: { found: false } },
   };
 
   // Check PAT
@@ -108,6 +150,9 @@ export async function verifyPreflight(): Promise<{
   const ownerEnv = process.env.GITHUB_OWNER;
   result.owner.present = !!ownerEnv;
   result.owner.value = ownerEnv || '';
+
+  // Check required tools in PATH (always, even if PAT/Owner missing)
+  result.tools = verifyTools();
 
   if (!pat || !ownerEnv) {
     return result;

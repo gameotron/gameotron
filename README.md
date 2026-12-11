@@ -168,8 +168,10 @@ GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with 
 
 ### Phase 6: Deployment
 
-* Prepare release artifacts
-* Deploy deliverables (user confirms first)
+* Prepare release artifacts (`build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`)
+* Push artifacts to the game repo + sync README.md (`ghx deploy push`)
+* Butler upload to itch.io is **disabled by default** — the action issue is created but stays `Todo`. A hint is printed after deployment: `Butler upload is ready. Set BUTLER_API_KEY and run manually, or confirm to run now.`
+* Only runs Butler push if the user explicitly confirms in the current session
 
 ### Phase 7: Wrap-up
 

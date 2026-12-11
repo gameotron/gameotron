@@ -37,5 +37,17 @@ export declare function verifyPreflight(): Promise<{
         match: boolean;
         warning?: string;
     };
+    tools: {
+        node: {
+            found: boolean;
+            version?: string;
+            error?: string;
+        };
+        sqlite3: {
+            found: boolean;
+            version?: string;
+            error?: string;
+        };
+    };
 }>;
 //# sourceMappingURL=auth.d.ts.map
