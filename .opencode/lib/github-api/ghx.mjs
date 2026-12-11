@@ -16,8 +16,10 @@
 //   node .opencode/lib/github-api/ghx.mjs commit <file...> --run <runDir>
 //   node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<title>=<Status>"
 //   node .opencode/lib/github-api/ghx.mjs run --queue <queue.json>
+//   node .opencode/lib/github-api/ghx.mjs costs --run <runDir>
 //
 // Global flags: --dry-run  --strict  --summary <path>  --label <name>
+// costs flags:  --session <id>  --since <epoch-ms|ISO>  --db <opencode.db>
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +60,9 @@ function parseArgs(argv) {
     else if (arg === '--status') flags.status = argv[++i];
     else if (arg === '--action') flags.action = argv[++i];
     else if (arg === '--state') flags.state = argv[++i];
+    else if (arg === '--session') flags.session = argv[++i];
+    else if (arg === '--since') flags.since = argv[++i];
+    else if (arg === '--db') flags.db = argv[++i];
     else if (arg.startsWith('--')) fail(`unknown flag: ${arg}`);
     else positional.push(arg);
   }
@@ -149,6 +154,16 @@ async function commandPreflight(runDir, flags) {
     console.log(`[ghx] preflight would check GITHUB_PAT, GITHUB_OWNER, REST + GraphQL reachability for run ${ctx.runId}`);
     return 0;
   }
+
+  // Cost baseline: written once, before the first probe. `ghx costs` later
+  // reports the run delta instead of the whole session history.
+  const costs = await import(pathToFileURL(path.join(distDir, 'costs.js')).href);
+  const baseline = costs.writeCostsBaseline(
+    runDir,
+    process.env.OPENCODE_SESSION_ID || null
+  );
+  if (baseline.created) console.log(`[ghx] cost baseline: ${baseline.file}`);
+
   const { verifyPreflight } = await import(pathToFileURL(path.join(distDir, 'auth.js')).href);
   const result = await verifyPreflight();
 
@@ -191,12 +206,27 @@ async function main() {
   const phase = await loadPhase();
 
   if (!command || command === 'help' || command === '--help') {
-    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | run --queue <file>');
+    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | costs | run --queue <file>');
     return 0;
   }
 
   if (command === 'preflight') {
     return commandPreflight(requireRun(flags), flags);
+  }
+
+  if (command === 'costs') {
+    const runDir = requireRun(flags);
+    const costs = await import(pathToFileURL(path.join(distDir, 'costs.js')).href);
+    const summary = costs.writeCostsReport({
+      runDir,
+      sessionId: flags.session,
+      since: flags.since,
+      dbPath: flags.db,
+    });
+    console.log(costs.formatCostsLine(summary));
+    console.log(costs.formatGithubShareLine(summary));
+    console.log(`[ghx] geschrieben: ${summary.file}`);
+    return 0;
   }
 
   if (command === 'run') {

@@ -121,7 +121,7 @@ Once testing is complete, deployment assets and deliverables are prepared. The g
 
 ## Workflow
 
-GAMEOTRON follows a seven-step pipeline (Phase 0 preflight + Phases 1–6 with a polish pass in 5.5):
+GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with a polish pass in 5.5):
 
 ### Phase 0: Preflight
 
@@ -170,6 +170,11 @@ GAMEOTRON follows a seven-step pipeline (Phase 0 preflight + Phases 1–6 with a
 
 * Prepare release artifacts
 * Deploy deliverables (user confirms first)
+
+### Phase 7: Wrap-up
+
+* `ghx costs` writes `costs.txt` with requests, billed context, token usage,
+  estimated cost and the GitHub share of the run (from the OpenCode session DB)
 
 ---
 

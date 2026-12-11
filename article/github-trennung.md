@@ -217,20 +217,55 @@ Summary-Zeilen.
 
 ### 3.7 Tests und Guardrails
 
-- Neun `node:test`-Tests decken die reinen Helfer ab: README-Marker-Merge
+- Vierzehn `node:test`-Tests decken die reinen Helfer ab: README-Marker-Merge
   (create/append/replace/idempotent), Konzept-Parsing, Score-Parsing,
-  Ranking/Gewinner, Buglist-Gruppierung (inkl. Ignorieren von `FIXED BUGS:`) und
-  Juice-JSON-Formate.
+  Ranking/Gewinner, Buglist-Gruppierung (inkl. Ignorieren von `FIXED BUGS:`),
+  Juice-JSON-Formate sowie die Kostenaggregation gegen eine temporäre SQLite-DB.
 - `tsc` baut nach `dist/`; `dist/` ist bewusst eingecheckt, damit `ghx` zur
   Laufzeit keinen Build-Schritt braucht.
 - Der Publisher archiviert nur Drafts; echte Issues behalten ihre Statuswahrheit.
 - Preflight, Publishing und Deployment bleiben getrennt; der Butler-Upload
   benötigt weiterhin eine explizite Nutzerbestätigung.
 
-Ehrliche Einordnung: Validiert sind bisher Build, Unit-Tests und die kompletten
-Dry-Runs der Queue-Builder gegen einen echten Run-Ordner. Ein Live-Lauf gegen
-GitHub mit der neuen Grenze steht noch aus — genau dafür ist der Messplan unten
-da.
+### 3.8 Kostenanzeige am Laufende
+
+Damit die Hypothese nicht nur einmalig, sondern bei jedem Lauf prüfbar ist,
+schreibt `ghx costs --run <runDir>` am Ende automatisch `costs.txt`:
+
+```
+ÜBERSICHT
+  Requests:              715
+  Kontext (Input+Cache): 64.498.260 Tokens
+  Geschätzte Kosten:     $1.8412
+  GitHub-Anteil:         14,8 % Requests | 17,7 % Kontext | 13,6 % Kosten
+
+TOKENVERBRAUCH
+  Input:                 10.354.676
+  Output:                294.860
+  Cache Read:            54.143.584
+  Kosten:                $1.8412
+```
+
+Die Daten kommen aus der lokalen OpenCode-Session-DB, nicht aus zusätzlichen
+Modellaufrufen. `ghx preflight` legt dafür einmalig `costs_baseline.json` an;
+`ghx costs` summiert alle Assistant-Requests der Session-Hierarchie ab diesem
+Zeitpunkt. Damit bleibt der Bericht auf den Lauf begrenzt, auch wenn dieselbe
+Session mehrere Läufe sieht.
+
+Die GitHub-Attribution ist bewusst eng und reproduzierbar definiert: Ein Request
+zählt als GitHub-Arbeit, wenn mindestens ein Tool-Call die API tatsächlich nutzt
+(`ghx.mjs`, `github-api`, Octokit, `gh api`, die Legacy-Publish-Skripte) oder die
+Session zu einem Publishing-Agenten gehört. Das erklärt auch die Differenz zur
+Ausgangsanalyse: Deren 21,1 % umfassten ein breiteres Analysefenster inklusive
+Spec-Authoring; der laufbezogene, direkte API-Anteil des Referenzlaufs liegt bei
+13,6 % der Kosten und 17,7 % des Kontexts. Beide Zahlen sind gültig — sie
+beantworten nur unterschiedliche Fragen, und `costs.txt` macht die engere,
+wiederholbare Definition zur Standardmessung.
+
+Ehrliche Einordnung: Validiert sind Build, Unit-Tests, die Dry-Runs der
+Queue-Builder und der Kostenbericht gegen den historischen Referenzlauf. Ein
+Live-Lauf gegen GitHub mit der neuen Grenze steht noch aus — genau dafür ist der
+Messplan unten da.
 
 ---
 
@@ -257,6 +292,7 @@ da.
 | Duplikate bei Wiederholung | **0** Drafts/Issues/Commits |
 | Direkte API-Imports in Agenten-Specs | **0** (per Grep-Gate prüfbar) |
 | Statuswahrheit | jedes `Done` gehört zu einer abgeschlossenen Arbeit |
+| Kostenbericht | `costs.txt` existiert für jeden Lauf, mit Requests, Kontext, Token und GitHub-Anteil |
 
 ### 4.3 Konkrete Prüfungen nach dem ersten Live-Lauf
 
@@ -268,8 +304,10 @@ da.
   ausführen; der Markerblock muss ersetzt, nicht dupliziert werden.
 - **Fehlerpfad:** einen Op absichtlich scheitern lassen (z. B. unbekanntes Feld);
   der Lauf muss mit `failed=1` weiterlaufen und die übrigen Ops ausführen.
-- **Kosten:** Token-/Request-Attribution wie in der Ausgangsanalyse erneut
-  erheben und gegen die Baseline stellen.
+- **Kosten:** `costs.txt` des neuen Laufs gegen die Baseline stellen. Wichtig:
+  `costs.txt` nutzt die enge, laufbezogene GitHub-Definition; die 21,1 % der
+  Ausgangsanalyse stammen aus einem breiteren Fenster. Verglichen werden muss
+  deshalb entweder dieselbe Definition oder dieselbe Kennzahl (Kontextanteil).
 
 ### 4.4 Offene Risiken
 
@@ -288,7 +326,7 @@ da.
 ### 4.5 Ausblick
 
 Die naheliegende Fortsetzung ist der `--no-github`-Modus als echter A/B-Schalter
-und eine kleine Kostenanzeige am Ende jedes Laufs (Requests, Kontext, geschätzte
-Kosten, GitHub-Anteil). Damit wird die Hypothese nicht einmalig, sondern bei
-jedem Lauf überprüfbar — und die Grenze zwischen Content- und Publication-Plane
-bleibt messbar, statt nur dokumentiert.
+und eine feinere Aufschlüsselung in `costs.txt` (pro Phase bzw. Agent, plus
+automatischer Vergleich mit dem vorherigen Lauf). Damit wird die Hypothese nicht
+einmalig, sondern bei jedem Lauf überprüfbar — und die Grenze zwischen Content-
+und Publication-Plane bleibt messbar, statt nur dokumentiert.

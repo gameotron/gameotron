@@ -150,6 +150,16 @@ Phase 6: Deployment [INLINE]
   syncs README.md from description.txt
 - Ask for explicit user confirmation before any Butler upload runs
 
+Phase 7: Wrap-up [INLINE]
+- Always run `node .opencode/lib/github-api/ghx.mjs costs --run <runDir>` as the
+  LAST step — also when phases failed, were skipped or the upload was declined
+- It writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share)
+  and prints 2-3 lines; log exactly one line (no need to read the file back)
+- Do not delete `costs_baseline.json`: `ghx preflight` wrote it at run start and
+  `ghx costs` uses it to report only this run, not the whole session history
+- If the report fails (e.g. `sqlite3` missing), log a warning and finish; the
+  run result is unaffected
+
 ## Control Requirements
 
 ALL games must support touch + mouse controls simultaneously:
@@ -219,6 +229,7 @@ Applies to subagent invocations and to failed inline task steps alike:
 | bugfix_agent (sub, per batch) | 1 | Proceed with warnings |
 | juice_agent (inline) | 1 | Skip juice pass, proceed to deployment |
 | deployment_agent (inline) | 2 | Skip upload |
+| costs (inline) | 1 | Log warning and finish (report is optional) |
 
 ## GitHub CLI (ghx)
 
@@ -235,6 +246,7 @@ All GitHub work is deterministic and goes through
 | `deploy push --run <dir>` | README sync from description.txt + output file commits |
 | `commit <file...> --run <dir>` | commit arbitrary run-folder files (e.g. `juice_report.txt`) |
 | `board status --run <dir> --set "<title>=<Status>"` | one board status transition (repeatable) |
+| `costs --run <dir>` | wrap-up: writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share) from the OpenCode DB |
 | `run --queue <queue.json>` | generic escape hatch: execute a declarative op queue |
 
 Global flags: `--dry-run` (print the queue without any API call), `--strict`
@@ -242,7 +254,8 @@ Global flags: `--dry-run` (print the queue without any API call), `--strict`
 Every execution writes `<runDir>/publish_summary_<label>.json` with counts and
 failures. Exit codes: `0` = executed (individual op failures are logged,
 publishing is additive), `1` = strict failure or failed preflight, `2` =
-input/config error. Full op reference:
+input/config error. `costs` is the only command that reads the local OpenCode
+DB (via the `sqlite3` CLI); it never calls GitHub. Full op reference:
 `.opencode/lib/github-api/README.md`.
 
 ## Theme discovery
@@ -258,7 +271,7 @@ summary) between steps, never file contents (context-hygiene rule):
 
 | Task | Produces | Consumes |
 |-------|----------|----------|
-| preflight (inline) | `github_setup_report.txt` | env `GITHUB_PAT` + `GITHUB_OWNER` + API reachability (REST + GraphQL) |
+| preflight (inline) | `github_setup_report.txt` + `costs_baseline.json` | env `GITHUB_PAT` + `GITHUB_OWNER` + API reachability (REST + GraphQL) |
 | theme (inline) | `theme.txt` | — |
 | ideation (inline) | `concepts.txt` | `theme.txt` |
 | projects (inline) | `projects_publish_report.txt` + `publish_summary_concepts.json` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
@@ -274,6 +287,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` + appended buglist | `index.html` + `buglist_HHmmss.txt` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_gaps.json` + `juice_report.txt` + `publish_summary_juice-plan.json` | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
 | deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`, `README.md` (synced) + `publish_summary_deploy-*.json` | `index.html` |
+| costs (inline) | `costs.txt` (requests, context, tokens, estimated cost, GitHub share) | OpenCode session DB (`sqlite3` in PATH) |
 
 ## Logging
 

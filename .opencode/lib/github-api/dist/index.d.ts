@@ -6,6 +6,7 @@ export * from './issues.js';
 export * from './auth.js';
 export * from './publisher.js';
 export * from './phase.js';
+export * from './costs.js';
 import { withRetry, formatError } from './client.js';
 export declare function createClients(): {
     rest: import("@octokit/core").Octokit & {

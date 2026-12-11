@@ -22,6 +22,7 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 | `deploy push --run <dir>` | README sync from `description.txt` + commits of `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`. |
 | `commit <file...> --run <dir>` | Commit arbitrary run-folder files (e.g. `juice_report.txt`). |
 | `board status --run <dir> --set "<title>=<Status>"` | One board status transition; `--set` is repeatable. |
+| `costs --run <dir>` | Wrap-up report: reads the OpenCode session DB and writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share). |
 | `run --queue <queue.json>` | Generic escape hatch: execute a declarative op queue. |
 
 Flags: `--dry-run` (print the queue, no API call), `--strict` (stop at the first
@@ -72,13 +73,37 @@ Re-running any command is safe.
 - `<runDir>/projects_publish_report.txt` (concepts) and
   `<runDir>/artifacts_publish_report.txt` (checkpoints) — human reports.
 - `<runDir>/github_setup_report.txt` (preflight).
+- `<runDir>/costs_baseline.json` (preflight, once) and `<runDir>/costs.txt`
+  (wrap-up).
+
+## Cost report (`ghx costs`)
+
+`ghx preflight` writes `costs_baseline.json` (root session id + start time) once.
+At the end of the run, `ghx costs --run <runDir>` sums every assistant request
+created after that baseline in the run's session tree and writes `costs.txt`:
+
+- requests, billed context (`input + cache read`), estimated cost
+- token usage: input, output, reasoning, cache read, cache write, cost
+- GitHub share for requests, context and cost
+- split into "GitHub (direct API usage)" and "other work"
+
+GitHub attribution is deliberately narrow: a request counts when one of its tool
+calls uses the GitHub API (markers: `ghx.mjs`, `github-api`, `octokit`,
+`gh api`, the legacy `_publish_*` / `_deploy.mjs` / `_juice.mjs` scripts) or when
+the session belongs to a publishing agent (`projects_agent`, `artifacts_agent`,
+`juice_agent`, `deployment_agent`, `github_setup_agent`).
+
+Options: `--session <id>` (default: `OPENCODE_SESSION_ID` or the latest root
+session in this directory), `--since <epoch-ms|ISO>` (override the baseline),
+`--db <path>` (default: `OPENCODE_DB` or `~/.local/share/opencode/opencode.db`).
+The command needs the `sqlite3` CLI in `PATH`; it never calls GitHub.
 
 ## Development
 
 ```
 npm install          # once
 npm run build        # tsc -> dist
-node --test test/phase.test.mjs
+npm test             # node --test test/phase.test.mjs test/costs.test.mjs
 ```
 
 `dist/` is committed: the CLI imports the compiled JS directly, no build step at
