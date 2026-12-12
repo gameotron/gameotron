@@ -24,6 +24,10 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 | `board status --run <dir> --set "<title>=<Status>"` | One board status transition; `--set` is repeatable. |
 | `board begin --run <dir> --title "<title>"` | Ensure a draft issue exists, then set its Status to `In Progress` (start of a tracked task). |
 | `board finish --run <dir> --title "<title>"` | Set the same issue's Status to `Done` (end of a tracked task). |
+| `tests issues --run <dir>` | One real issue per testcase (`testcases.txt` + `review_cases.txt`), issue type `Test`, added to the board. Idempotent by title. |
+| `tests status --run <dir> --id <n> --status "<Status>"` | Board Status of one testcase issue (`n` or `review:<id>`). |
+| `tests status --run <dir> --set "<id>=<Status>" [--set ...]` | Batched per-testcase statuses in one process/queue. |
+| `tests status --run <dir> --all --status "<Status>"` | Every planned testcase issue at once (e.g. `In Progress`). |
 | `costs --run <dir>` | Wrap-up report: reads the OpenCode session DB and writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share). |
 | `run --queue <queue.json>` | Generic escape hatch: execute a declarative op queue. |
 
@@ -59,7 +63,7 @@ Relative `source` paths resolve against the queue file's directory.
 | `readme.sync` | `repo`, `source`, `message?`, `markers?` | Replace the block between the GAMEOTRON markers, keep the rest. |
 | `project.ensure` | `title` | Create/reuse the Projects v2 board. |
 | `project.field.ensure` | `project`, `name`, `dataType`, `options?` | Create/reuse a field (NUMBER, TEXT, DATE, SINGLE_SELECT). |
-| `issue.ensure` | `repo`, `title`, `body`, `labels?`, `labelColors?`, `addToProject?` | Reuse by exact title, else create; optionally add to board (duplicate-guarded). |
+| `issue.ensure` | `repo`, `title`, `body`, `labels?`, `labelColors?`, `addToProject?`, `issueType?` | Reuse by exact title, else create; optionally assign an owner-level issue type and add to board (duplicate-guarded). |
 | `issue.status` | `project`, `title`, `status`, `field?` | Set a single-select status by name. |
 | `draft.ensure` | `project`, `title`, `titlePrefix?`, `body` | Reuse by title/prefix, else create a draft issue. |
 | `draft.convert` | `project`, `repo`, `title?`, `titlePrefix?` | Convert a draft item to a real issue. |
@@ -68,6 +72,33 @@ Relative `source` paths resolve against the queue file's directory.
 
 IDs (project, field, option, item) are resolved fresh and cached per process.
 Re-running any command is safe.
+
+## Testcase issues (`tests ...`)
+
+`tests issues` parses `testcases.txt` (`1. <steps> | EXPECT: …`) and
+`review_cases.txt` (`<id> | <what> | EXPECT: …`; `OBSOLETE:` lines are
+skipped) and ensures one issue per line:
+
+- title `Test <n>: <steps>` (puppeteer) or `Review <id>: <what>` (static probe)
+- label `test`, issue type `Test`, added to the run board
+- idempotent by exact title, so appending cases later only creates the new ones
+
+`tests status` resolves the testcase key to that title and sets the board
+Status (default field `Status`, options `Todo` / `In Progress` / `Done`).
+
+- `--id 12` or `--id review:near-miss-once` → one case
+- `--set "12=Done" --set "review:x=Todo"` → one batched process/queue
+- `--all --status "In Progress"` → every planned case (full harness pass)
+- unknown keys are skipped with a warning in batch mode; `--id` fails loudly
+
+Recommended lifecycle: `--all` `In Progress` before a harness/probe pass, then
+one `--set` call with `PASS → Done`, `FAIL/BLOCKED → Todo`, `SKIPPED → Done`.
+The verdict itself stays in `test_report_*.txt` / `review_probe_summary.json`.
+
+Native issue types/fields (`Test`, `Status` = PASS/FAIL/BLOCKED/SKIPPED) are
+owner-level GitHub features: creating them needs a PAT with `user` (personal)
+or `admin:org` (organization). With only `repo` + `project` the setup logs a
+warning and degrades to the `test` label; board status tracking is unchanged.
 
 ## Files written
 

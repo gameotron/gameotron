@@ -93,6 +93,20 @@ export async function withRetry<T>(
         throw error;
       }
 
+      // GraphQL reports permission/schema problems as 200 responses with an
+      // `errors` array and no HTTP status. Those never become retryable.
+      const gqlErrors = (error as { errors?: { type?: string }[] })?.errors;
+      const nonRetryable = new Set([
+        'INSUFFICIENT_SCOPES',
+        'FORBIDDEN',
+        'NOT_FOUND',
+        'UNPROCESSABLE',
+        'BAD_USER_INPUT',
+      ]);
+      if (Array.isArray(gqlErrors) && gqlErrors.some((e) => e?.type && nonRetryable.has(e.type))) {
+        throw error;
+      }
+
       if (attempt < maxRetries) {
         const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
         console.warn(`[GitHub API] Attempt ${attempt + 1} failed, retrying in ${Math.round(delay)}ms...`);

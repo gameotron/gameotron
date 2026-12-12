@@ -102,6 +102,35 @@ Derived from `gdd.md` (the spec is the oracle):
   notice instead (see Output).
 - If generation itself is impossible (no `gdd.md`), generate the STANDARD section alone and note the missing GDD as a `[HIGH]` bug in the buglist (add to `runtime_errors_HHmmss.txt`).
 
+## GitHub test issues (board visibility)
+
+Every plan line is mirrored on the run board as one issue, so the board shows
+which cases are executing and how each one finished. Commands are
+**non-blocking**: on failure log a warning and continue — they must never
+change a test result or stop the run.
+
+1. **Create the issues after the plan is created or extended** (cycle 1, and
+   later cycles only when cases were appended):
+   `node .opencode/lib/github-api/ghx.mjs tests issues --run <runDir>`
+   One issue per line, idempotent by title (`Test <n>: <steps>`); re-running
+   updates nothing.
+2. **Before starting the harness, mark the cases it will execute**
+   `In Progress`:
+   - full pass: `... tests status --run <runDir> --all --status "In Progress"`
+   - filtered pass (`ONLY=<id>`): `... tests status --run <runDir> --set "<id>=In Progress"`
+3. **After reading the harness summary, set the final status in ONE batched
+   call** (repeat `--set` per case):
+   `... tests status --run <runDir> --set "12=Done" --set "13=Todo" ...`
+   Mapping: `PASS → Done`, `FAIL → Todo`, `BLOCKED → Todo`, `SKIPPED → Done`.
+   `Todo` keeps failed/blocked cases visibly on the board as work to redo; the
+   verdict itself stays in `test_report_HHmmss.txt`.
+
+Stable testcase numbers are the IDs. The board uses its normal statuses
+(`Todo`, `In Progress`, `Done`); unknown IDs are skipped with a warning, so one
+typo cannot drop the batch. `Test <n>: …` issues are created as native issue
+type `Test` when the PAT allows it (`user`/`admin:org` scope); otherwise they
+get the `test` label and are tracked identically.
+
 ## Verification scope (top5 Nachtrag B — GDD wins over test arithmetic)
 - When a plan line's `EXPECT:` contradicts `gdd.md` (scoring math, timings,
   distances — happened with test 50 vs. GDD §3a in run 20261207_232809),
@@ -243,8 +272,8 @@ and every override visible and auditable instead of silent.
   summary, not by inspecting logs turn after turn.
 
 ## Process
-1. Cycle 1 only: generate `testcases.txt` from `gdd.md` + `index.html` (sections STANDARD + GDD per the rules above). Cycles 2+: reuse the existing plan, append missing cases only if the rules require it
-2. Set up headless browser with Puppeteer and verify the per-cycle harness counter (`.harness_runs_cycle<n>.json`); the harness refuses a 3rd start without `--force "<reason>"`
+1. Cycle 1 only: generate `testcases.txt` from `gdd.md` + `index.html` (sections STANDARD + GDD per the rules above), then run `ghx tests issues` (also after appending cases in a later cycle). Cycles 2+: reuse the existing plan, append missing cases only if the rules require it
+2. Set up headless browser with Puppeteer and verify the per-cycle harness counter (`.harness_runs_cycle<n>.json`); the harness refuses a 3rd start without `--force "<reason>"`. Mark the cases of this pass `In Progress` (`ghx tests status --all`, filtered run: `--set`) BEFORE the first harness start
 3. Test at the requested viewport groups (default: desktop only):
    - Desktop: 1920x1080 and 800x600
    - Tablet: 768x1024 — only when explicitly requested
@@ -258,6 +287,7 @@ and every override visible and auditable instead of silent.
 7. Execute EVERY line of `testcases.txt` in order and record PASS / FAIL / BLOCKED / SKIPPED per case (a failing or crashing case also goes into `runtime_errors_HHmmss.txt`)
 8. Write `test_report_HHmmss.txt` — every plan line appears exactly once with its result (1:1 mapping, nothing omitted)
 9. Have the harness write `harness_summary_<label>.txt` + `.json` (counts, expanded FAIL/BLOCKED cases, delta vs. previous run, raw-log path) — then read ONLY that summary; targeted case lookup at most once
+10. Set the final test-issue statuses in ONE batched `ghx tests status --set "<id>=<Status>"` call (PASS → `Done`, FAIL/BLOCKED → `Todo`, SKIPPED → `Done`)
 
 ## Output
 runtime_errors_HHmmss.txt with:

@@ -2,14 +2,24 @@
 // Verifies the pure parsing/merge helpers used by the ghx phase builders.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
+  allTestcaseRefs,
+  buildTestIssueOps,
+  buildTestStatusAllOps,
+  buildTestStatusBatchOps,
+  buildTestStatusOps,
   mergeReadmeContent,
   parseBuglist,
   parseConcepts,
   parseExpertScores,
   parseJuiceGaps,
+  parseReviewCaseRefs,
   parseScoringTable,
+  parseTestcaseRefs,
   parseWinner,
   README_START,
   README_END,
@@ -99,4 +109,121 @@ test('parseBuglist groups blocks and ignores FIXED BUGS', () => {
 test('parseJuiceGaps accepts array and {gaps} shape', () => {
   assert.deepEqual(parseJuiceGaps('[{"title":"a","body":"b"}]'), [{ title: 'a', body: 'b' }]);
   assert.deepEqual(parseJuiceGaps('{"gaps":[{"title":"c"}]}'), [{ title: 'c', body: '' }]);
+});
+
+function makeRunDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghx-test-'));
+  const runDir = path.join(dir, '20260101_120000');
+  fs.mkdirSync(runDir);
+  fs.writeFileSync(path.join(runDir, 'theme.txt'), 'Sleigh Dash\n', 'utf8');
+  fs.writeFileSync(
+    path.join(runDir, 'testcases.txt'),
+    [
+      '# testcases.txt',
+      '# SECTION: STANDARD',
+      '1. Page loads without crash | EXPECT: no uncaught exception | VIEWPORT: all',
+      '',
+      '2. Title screen renders Start + How to Play | EXPECT: both hit targets visible | VIEWPORT: all',
+    ].join('\n'),
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(runDir, 'review_cases.txt'),
+    [
+      'near-miss-once | near miss bonus awarded once | EXPECT: score increases by 50',
+      'OBSOLETE: pause-resume | pause and resume | EXPECT: state returns to playing',
+    ].join('\n'),
+    'utf8'
+  );
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return runDir;
+}
+
+test('parseTestcaseRefs / parseReviewCaseRefs keep stable keys and sources', (t) => {
+  const runDir = makeRunDir(t);
+
+  const cases = parseTestcaseRefs(runDir);
+  assert.equal(cases.length, 2);
+  assert.deepEqual(cases[0], {
+    key: '1',
+    title: 'Test 1: Page loads without crash',
+    body: '1. Page loads without crash | EXPECT: no uncaught exception | VIEWPORT: all',
+    source: 'puppeteer_agent',
+  });
+
+  const review = parseReviewCaseRefs(runDir);
+  assert.equal(review.length, 1, 'OBSOLETE lines are skipped');
+  assert.equal(review[0].key, 'review:near-miss-once');
+  assert.equal(review[0].title, 'Review near-miss-once: near miss bonus awarded once');
+  assert.equal(review[0].source, 'review_agent');
+
+  assert.equal(allTestcaseRefs(runDir).length, 3);
+});
+
+test('buildTestIssueOps creates one Test-typed issue per testcase', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildTestIssueOps(runDir);
+
+  assert.equal(ops[0].op, 'repo.ensure');
+  assert.equal(ops[0].repo, 'gameotron-20260101_120000-sleigh-dash');
+  assert.equal(ops[1].op, 'project.ensure');
+  assert.equal(ops[1].title, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
+
+  const issues = ops.filter((op) => op.op === 'issue.ensure');
+  assert.equal(issues.length, 3);
+  assert.deepEqual(issues.map((op) => op.title), [
+    'Test 1: Page loads without crash',
+    'Test 2: Title screen renders Start + How to Play',
+    'Review near-miss-once: near miss bonus awarded once',
+  ]);
+  for (const op of issues) {
+    assert.equal(op.issueType, 'Test');
+    assert.equal(op.repo, 'gameotron-20260101_120000-sleigh-dash');
+    assert.equal(op.addToProject, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
+    assert.deepEqual(op.labels, ['test']);
+    assert.match(op.body, /Testcase: (1|2|review:near-miss-once)/);
+    assert.match(op.body, /Quelle: (puppeteer_agent|review_agent)/);
+  }
+});
+
+test('buildTestStatusOps resolves numeric and review keys to issue titles', (t) => {
+  const runDir = makeRunDir(t);
+
+  assert.deepEqual(buildTestStatusOps(runDir, '2', 'In Progress'), [
+    {
+      op: 'issue.status',
+      project: 'Gameotron Konzepte 20260101_120000 · Sleigh Dash',
+      title: 'Test 2: Title screen renders Start + How to Play',
+      status: 'In Progress',
+    },
+  ]);
+  assert.equal(
+    buildTestStatusOps(runDir, '#review:near-miss-once', 'Done')[0].title,
+    'Review near-miss-once: near miss bonus awarded once'
+  );
+  assert.equal(
+    buildTestStatusOps(runDir, 'near-miss-once', 'Done')[0].title,
+    'Review near-miss-once: near miss bonus awarded once',
+    'the review: prefix is optional'
+  );
+  assert.throws(() => buildTestStatusOps(runDir, '99', 'Done'), /not found/);
+});
+
+test('buildTestStatusBatchOps and buildTestStatusAllOps batch one op per case', (t) => {
+  const runDir = makeRunDir(t);
+
+  const batch = buildTestStatusBatchOps(runDir, [
+    { key: '1', status: 'Done' },
+    { key: 'does-not-exist', status: 'Done' },
+    { key: 'review:near-miss-once', status: 'Todo' },
+  ]);
+  assert.equal(batch.length, 2, 'unknown keys are skipped, not fatal');
+  assert.deepEqual(batch.map((op) => [op.title, op.status]), [
+    ['Test 1: Page loads without crash', 'Done'],
+    ['Review near-miss-once: near miss bonus awarded once', 'Todo'],
+  ]);
+
+  const all = buildTestStatusAllOps(runDir, 'In Progress');
+  assert.equal(all.length, 3);
+  assert.ok(all.every((op) => op.status === 'In Progress'));
 });

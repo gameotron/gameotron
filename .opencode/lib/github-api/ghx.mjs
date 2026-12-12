@@ -17,6 +17,10 @@
 //   node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<title>=<Status>"
 //   node .opencode/lib/github-api/ghx.mjs board begin --run <runDir> --title "<exact issue title>"
 //   node .opencode/lib/github-api/ghx.mjs board finish --run <runDir> --title "<exact issue title>"
+//   node .opencode/lib/github-api/ghx.mjs tests issues --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --id <n|review:id> --status "<Status>"
+//   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --set "<id>=<Status>" [--set ...]
+//   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --all --status "<Status>"
 //   node .opencode/lib/github-api/ghx.mjs run --queue <queue.json>
 //   node .opencode/lib/github-api/ghx.mjs costs --run <runDir>
 //
@@ -60,7 +64,9 @@ function parseArgs(argv) {
     else if (arg === '--set') flags.sets.push(argv[++i]);
     else if (arg === '--title') flags.title = argv[++i];
     else if (arg === '--body') flags.body = argv[++i];
+    else if (arg === '--id') flags.id = argv[++i];
     else if (arg === '--status') flags.status = argv[++i];
+    else if (arg === '--all') flags.all = true;
     else if (arg === '--action') flags.action = argv[++i];
     else if (arg === '--state') flags.state = argv[++i];
     else if (arg === '--session') flags.session = argv[++i];
@@ -220,7 +226,7 @@ async function main() {
   const phase = await loadPhase();
 
   if (!command || command === 'help' || command === '--help') {
-    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | board begin | board finish | costs | run --queue <file>');
+    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | board begin | board finish | tests issues | tests status | costs | run --queue <file>');
     return 0;
   }
 
@@ -391,6 +397,57 @@ async function main() {
         : phase.buildBoardStatusOps(runDir, [{ title, status: 'Done' }]);
     return execute({
       label: sub === 'begin' ? 'board-begin' : 'board-done',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'tests' && sub === 'issues') {
+    const ops = phase.buildTestIssueOps(runDir);
+    if (ops.length === 0) {
+      console.log('[ghx] tests issues: no testcases.txt / review_cases.txt entries found');
+      return 0;
+    }
+    return execute({
+      label: 'test-issues',
+      runDir,
+      ops,
+      flags,
+      reportTitle: 'TEST ISSUES REPORT',
+      reportFile: 'test_issues_report.txt',
+      repo: ctx.repo,
+      project: ctx.board,
+      runId: ctx.runId,
+    });
+  }
+
+  if (command === 'tests' && sub === 'status') {
+    let ops;
+    if (flags.all) {
+      if (!flags.status) fail('tests status --all needs --status "<Status>"');
+      ops = phase.buildTestStatusAllOps(runDir, flags.status);
+    } else if (flags.sets.length > 0) {
+      const updates = flags.sets.map((value) => {
+        const at = value.indexOf('=');
+        if (at === -1) fail(`tests status --set expects "<id>=<Status>", got: ${value}`);
+        return { key: value.slice(0, at).trim(), status: value.slice(at + 1).trim() };
+      });
+      ops = phase.buildTestStatusBatchOps(runDir, updates);
+    } else {
+      if (!flags.id) fail('tests status needs --id <n|review:id>, --set "<id>=<Status>" or --all');
+      if (!flags.status) fail('tests status needs --status "<Status>"');
+      ops = phase.buildTestStatusOps(runDir, flags.id, flags.status);
+    }
+    if (ops.length === 0) {
+      console.log('[ghx] tests status: no matching testcase — nothing to update');
+      return 0;
+    }
+    return execute({
+      label: 'test-status',
       runDir,
       ops,
       flags,

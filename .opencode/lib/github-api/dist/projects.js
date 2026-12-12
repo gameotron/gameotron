@@ -33,6 +33,7 @@ exports.listIssueTypes = listIssueTypes;
 exports.createIssueType = createIssueType;
 exports.findIssueTypeByName = findIssueTypeByName;
 exports.ensureIssueType = ensureIssueType;
+exports.setIssueType = setIssueType;
 exports.createCustomField = createCustomField;
 exports.listCustomFields = listCustomFields;
 exports.ensureCustomField = ensureCustomField;
@@ -775,41 +776,58 @@ const ISSUE_TYPE_FRAGMENT = `
     name
     description
     color
-    icon
+    isEnabled
   }
 `;
 /**
- * List issue types in a project
+ * Resolve the owner node ID via the repository (works for users and orgs
+ * without requiring the `read:org` scope).
  */
-async function listIssueTypes(projectId) {
+async function getRepositoryOwnerId(repoOwner, repoName) {
     return (0, client_js_1.withRetry)(async () => {
         const query = `
-      query($projectId: ID!) {
-        node(id: $projectId) {
-          ... on ProjectV2 {
-            issueTypes(first: 50) {
-              nodes {
-                ...IssueTypeFields
-              }
+      query($owner: String!, $name: String!) {
+        repository(owner: $owner, name: $name) { owner { id } }
+      }
+    `;
+        const data = await graphql(query, { owner: repoOwner, name: repoName });
+        const id = data.repository?.owner?.id;
+        if (!id)
+            throw new Error(`owner of ${repoOwner}/${repoName} not found`);
+        return id;
+    });
+}
+/**
+ * List issue types available to a repository (owner/org level).
+ */
+async function listIssueTypes(repoOwner, repoName) {
+    return (0, client_js_1.withRetry)(async () => {
+        const query = `
+      query($owner: String!, $name: String!) {
+        repository(owner: $owner, name: $name) {
+          issueTypes(first: 50) {
+            nodes {
+              ...IssueTypeFields
             }
           }
         }
       }
       ${ISSUE_TYPE_FRAGMENT}
     `;
-        const data = await graphql(query, { projectId });
-        return data.node?.issueTypes?.nodes || [];
+        const data = await graphql(query, { owner: repoOwner, name: repoName });
+        return data.repository?.issueTypes?.nodes || [];
     });
 }
 /**
- * Create a custom issue type in a project
+ * Create an issue type at the owner/org level.
+ * `ownerId` is the owner's GraphQL node ID (user or organization).
  */
 async function createIssueType(options) {
     return (0, client_js_1.withRetry)(async () => {
-        const { projectId, name, description, color, icon } = options;
+        const { ownerId, name, description, color = 'GREEN', isEnabled = true } = options;
         const mutation = `
-      mutation($projectId: ID!, $name: String!, $description: String, $color: String, $icon: String) {
-        createIssueType(input: { projectId: $projectId, name: $name, description: $description, color: $color, icon: $icon }) {
+      mutation($ownerId: ID!, $name: String!, $description: String, $color: IssueTypeColor, $isEnabled: Boolean!) {
+        createIssueType(input: { ownerId: $ownerId, name: $name, description: $description, color: $color, isEnabled: $isEnabled }) {
           issueType {
             ...IssueTypeFields
           }
@@ -817,41 +835,147 @@ async function createIssueType(options) {
       }
       ${ISSUE_TYPE_FRAGMENT}
     `;
-        const data = await graphql(mutation, { projectId, name, description, color, icon });
+        const data = await graphql(mutation, { ownerId, name, description, color, isEnabled });
         return data.createIssueType.issueType;
     });
 }
 /**
- * Find issue type by name
+ * Find an issue type by name in the repository's owner.
  */
-async function findIssueTypeByName(projectId, name) {
-    const types = await listIssueTypes(projectId);
+async function findIssueTypeByName(repoOwner, repoName, name) {
+    const types = await listIssueTypes(repoOwner, repoName);
     return types.find(t => t.name === name) || null;
 }
 /**
- * Ensure issue type exists
+ * Native issue types/fields are an owner/org-level feature and need a PAT
+ * with the `user` scope (personal) or `admin:org` (organization). The normal
+ * run PAT has only `repo` + `project`, so we degrade gracefully to the
+ * `test` label instead of failing the whole run.
  */
-async function ensureIssueType(projectId, name, description, color, icon) {
-    const existing = await findIssueTypeByName(projectId, name);
-    if (existing)
-        return existing;
-    console.log(`[GitHub API] Creating issue type "${name}"...`);
-    return createIssueType({ projectId, name, description, color, icon });
+let nativeIssueTypesUnavailable = null;
+let nativeIssueFieldsUnavailable = null;
+/**
+ * Ensure an issue type exists at the owner/org level (create if missing).
+ * Returns null when the token/plan cannot manage native issue types.
+ */
+async function ensureIssueType(repoOwner, repoName, name, description, color) {
+    if (nativeIssueTypesUnavailable)
+        return null;
+    try {
+        const existing = await findIssueTypeByName(repoOwner, repoName, name);
+        if (existing)
+            return existing;
+        const ownerId = await getRepositoryOwnerId(repoOwner, repoName);
+        console.log(`[GitHub API] Creating issue type "${name}"...`);
+        return await createIssueType({ ownerId, name, description, color });
+    }
+    catch (error) {
+        nativeIssueTypesUnavailable = (0, client_js_1.formatError)(error);
+        console.warn(`[GitHub API] WARNING: native issue types unavailable (${nativeIssueTypesUnavailable}). ` +
+            `Falling back to the "test" label. Add PAT scope "user" (or "admin:org") to enable issue type "${name}".`);
+        return null;
+    }
 }
 /**
- * Create a custom field on an issue type
+ * Assign an issue type to an existing issue.
+ * `issueNodeId` is the issue's GraphQL node ID (REST `node_id`).
+ */
+async function setIssueType(issueNodeId, issueTypeId) {
+    return (0, client_js_1.withRetry)(async () => {
+        const mutation = `
+      mutation($issueId: ID!, $issueTypeId: ID!) {
+        updateIssueIssueType(input: { issueId: $issueId, issueTypeId: $issueTypeId }) {
+          issue { id issueType { id name } }
+        }
+      }
+    `;
+        await graphql(mutation, { issueId: issueNodeId, issueTypeId });
+    });
+}
+/**
+ * Create an owner-level issue field (the real GitHub "issue fields" API —
+ * issue types cannot own project-style fields).
  */
 async function createCustomField(options) {
     return (0, client_js_1.withRetry)(async () => {
-        const { projectId, issueTypeId, name, dataType, singleSelectOptions } = options;
-        let mutation;
-        let variables = { projectId, issueTypeId, name };
+        const { ownerId, name, dataType, singleSelectOptions, visibility = 'ALL' } = options;
+        const mutation = `
+      mutation($ownerId: ID!, $name: String!, $dataType: IssueFieldDataType!, $options: [IssueFieldSingleSelectOptionInput!], $visibility: IssueFieldVisibility) {
+        createIssueField(input: { ownerId: $ownerId, name: $name, dataType: $dataType, options: $options, visibility: $visibility }) {
+          issueField {
+            __typename
+            ... on IssueFieldSingleSelect {
+              id
+              name
+              dataType
+              options { id name }
+            }
+            ... on IssueFieldText {
+              id
+              name
+              dataType
+            }
+            ... on IssueFieldNumber {
+              id
+              name
+              dataType
+            }
+            ... on IssueFieldDate {
+              id
+              name
+              dataType
+            }
+            ... on IssueFieldMultiSelect {
+              id
+              name
+              dataType
+              options { id name }
+            }
+          }
+        }
+      }
+    `;
+        const variables = { ownerId, name, dataType, visibility };
         if (dataType === 'SINGLE_SELECT' && singleSelectOptions) {
-            mutation = `
-        mutation($projectId: ID!, $issueTypeId: ID!, $name: String!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) {
-          createProjectV2Field(input: { projectId: $projectId, issueTypeId: $issueTypeId, name: $name, dataType: SINGLE_SELECT, singleSelectOptions: $options }) {
-            projectV2Field {
-              ... on ProjectV2SingleSelectField {
+            variables.options = singleSelectOptions.map((opt) => ({ name: opt }));
+        }
+        const data = await graphql(mutation, variables);
+        return data.createIssueField.issueField;
+    });
+}
+/**
+ * List owner-level issue fields available to a repository.
+ */
+async function listCustomFields(repoOwner, repoName) {
+    return (0, client_js_1.withRetry)(async () => {
+        const query = `
+      query($owner: String!, $name: String!) {
+        repository(owner: $owner, name: $name) {
+          issueFields(first: 50) {
+            nodes {
+              __typename
+              ... on IssueFieldSingleSelect {
+                id
+                name
+                dataType
+                options { id name }
+              }
+              ... on IssueFieldText {
+                id
+                name
+                dataType
+              }
+              ... on IssueFieldNumber {
+                id
+                name
+                dataType
+              }
+              ... on IssueFieldDate {
+                id
+                name
+                dataType
+              }
+              ... on IssueFieldMultiSelect {
                 id
                 name
                 dataType
@@ -860,73 +984,34 @@ async function createCustomField(options) {
             }
           }
         }
-      `;
-            variables.options = singleSelectOptions.map((opt, i) => ({ name: opt, color: COLORS[i % COLORS.length] }));
-        }
-        else {
-            mutation = `
-        mutation($projectId: ID!, $issueTypeId: ID!, $name: String!, $dataType: ProjectV2CustomFieldType!) {
-          createProjectV2Field(input: { projectId: $projectId, issueTypeId: $issueTypeId, name: $name, dataType: $dataType }) {
-            projectV2Field {
-              ... on ProjectV2Field {
-                id
-                name
-                dataType
-              }
-            }
-          }
-        }
-      `;
-            variables.dataType = dataType;
-        }
-        const data = await graphql(mutation, variables);
-        return data.createProjectV2Field.projectV2Field;
-    });
-}
-/**
- * List custom fields for an issue type
- */
-async function listCustomFields(projectId, issueTypeId) {
-    return (0, client_js_1.withRetry)(async () => {
-        const query = `
-      query($projectId: ID!, $issueTypeId: ID!) {
-        node(id: $projectId) {
-          ... on ProjectV2 {
-            issueType(id: $issueTypeId) {
-              fields(first: 50) {
-                nodes {
-                  ... on ProjectV2Field {
-                    id
-                    name
-                    dataType
-                  }
-                  ... on ProjectV2SingleSelectField {
-                    id
-                    name
-                    dataType
-                    options { id name }
-                  }
-                }
-              }
-            }
-          }
-        }
       }
     `;
-        const data = await graphql(query, { projectId, issueTypeId });
-        return data.node?.issueType?.fields?.nodes || [];
+        const data = await graphql(query, { owner: repoOwner, name: repoName });
+        return data.repository?.issueFields?.nodes || [];
     });
 }
 /**
- * Ensure custom field exists on issue type
+ * Ensure an owner-level issue field exists (create if missing).
+ * Returns null when the token/plan cannot manage issue fields.
  */
-async function ensureCustomField(projectId, issueTypeId, name, dataType, singleSelectOptions) {
-    const fields = await listCustomFields(projectId, issueTypeId);
-    const existing = fields.find(f => f.name === name);
-    if (existing)
-        return existing;
-    console.log(`[GitHub API] Creating custom field "${name}" (${dataType}) on issue type...`);
-    return createCustomField({ projectId, issueTypeId, name, dataType, singleSelectOptions });
+async function ensureCustomField(repoOwner, repoName, name, dataType, singleSelectOptions) {
+    if (nativeIssueFieldsUnavailable)
+        return null;
+    try {
+        const fields = await listCustomFields(repoOwner, repoName);
+        const existing = fields.find(f => f.name === name);
+        if (existing)
+            return existing;
+        const ownerId = await getRepositoryOwnerId(repoOwner, repoName);
+        console.log(`[GitHub API] Creating issue field "${name}" (${dataType})...`);
+        return await createCustomField({ ownerId, name, dataType, singleSelectOptions });
+    }
+    catch (error) {
+        nativeIssueFieldsUnavailable = (0, client_js_1.formatError)(error);
+        console.warn(`[GitHub API] WARNING: native issue fields unavailable (${nativeIssueFieldsUnavailable}). ` +
+            `Skipping issue field "${name}" (add PAT scope "user" or "admin:org" to enable it).`);
+        return null;
+    }
 }
 async function setupProjectWithBoardViewAndTestType(options) {
     const { projectTitle, repoOwner, repoName, boardViewName = 'board', } = options;
@@ -936,16 +1021,15 @@ async function setupProjectWithBoardViewAndTestType(options) {
     const boardView = await ensureViewFirst(project.id, boardViewName, 'BOARD');
     // 3. Link repository to project with the board view
     await ensureRepositoryLinkedToProject(project.id, repoOwner, repoName, boardView.id);
-    // 4. Create Test issue type
-    const testIssueType = await ensureIssueType(project.id, 'Test', 'Test case execution results', '0E8A16', // green
-    'check-circle');
-    // 5. Create Status field on Test issue type with PASS, FAIL, BLOCKED, SKIPPED
-    const statusField = await ensureCustomField(project.id, testIssueType.id, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED']);
+    // 4. Create Test issue type (owner/org level — the real GitHub issue-types API)
+    const testIssueType = await ensureIssueType(repoOwner, repoName, 'Test', 'Test case execution results', 'GREEN');
+    // 5. Create Status issue field with PASS, FAIL, BLOCKED, SKIPPED
+    const statusField = await ensureCustomField(repoOwner, repoName, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED']);
     console.log(`[GitHub API] Project setup complete: ${projectTitle}`);
     console.log(`  - Board view: ${boardView.name} (${boardView.layout}) at position 1`);
     console.log(`  - Repository linked: ${repoOwner}/${repoName}`);
-    console.log(`  - Test issue type: ${testIssueType.name}`);
-    console.log(`  - Status field: ${statusField.name} with options: PASS, FAIL, BLOCKED, SKIPPED`);
+    console.log(`  - Test issue type: ${testIssueType ? testIssueType.name : 'FALLBACK (test label — PAT needs user/admin:org scope)'}`);
+    console.log(`  - Status field: ${statusField ? `${statusField.name} with options: PASS, FAIL, BLOCKED, SKIPPED` : 'skipped (PAT needs user/admin:org scope)'}`);
     return {
         project,
         boardView,

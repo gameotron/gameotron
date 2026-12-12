@@ -64,6 +64,50 @@ export declare function buildBoardStatusOps(runDir: string, updates: StatusUpdat
  * when the work finishes.
  */
 export declare function buildBoardBeginOps(runDir: string, title: string, body?: string): PublishOp[];
+export interface TestCaseRef {
+    /** Stable reference: numeric testcase ID or `review:<case-id>`. */
+    key: string;
+    title: string;
+    body: string;
+    source: 'puppeteer_agent' | 'review_agent';
+}
+/**
+ * Parse `testcases.txt` (one numbered test case per line).
+ */
+export declare function parseTestcaseRefs(runDir: string): TestCaseRef[];
+/**
+ * Parse `review_cases.txt` (`<ID> | <what to verify> | EXPECT: ...`).
+ */
+export declare function parseReviewCaseRefs(runDir: string): TestCaseRef[];
+export declare function allTestcaseRefs(runDir: string): TestCaseRef[];
+/**
+ * Create one real issue of type "Test" per testcase (idempotent by title) and
+ * add it to the run board. Call this right after testcases.txt/review_cases.txt
+ * are generated, BEFORE the tests execute.
+ */
+export declare function buildTestIssueOps(runDir: string): PublishOp[];
+export interface TestStatusUpdate {
+    /** Testcase key: `12` (testcases.txt) or `review:<id>` (review_cases.txt). */
+    key: string;
+    /** Board Status option name, e.g. `In Progress`, `Done`, `Todo`. */
+    status: string;
+}
+/**
+ * Set the board Status of MANY test issues in ONE queue/process (the publisher
+ * resolves project, field and items once, so a batch of ~100 is cheap).
+ * Unknown keys are skipped with a warning so one typo cannot drop the batch.
+ */
+export declare function buildTestStatusBatchOps(runDir: string, updates: TestStatusUpdate[]): PublishOp[];
+/**
+ * Set the board Status of EVERY test issue of the run (e.g. all planned cases
+ * `In Progress` while a harness/probe pass is executing them).
+ */
+export declare function buildTestStatusAllOps(runDir: string, status: string): PublishOp[];
+/**
+ * Set the board Status of ONE test issue, addressed by its stable testcase key
+ * (`12` for testcases.txt, `review:<id>` for review_cases.txt).
+ */
+export declare function buildTestStatusOps(runDir: string, key: string, status: string): PublishOp[];
 export declare function renderReport(title: string, ctx: RunContext, summary: PublishSummary): string;
 export declare function formatSummaryLine(summary: PublishSummary, summaryPath?: string): string;
 export {};

@@ -98,10 +98,17 @@ The `setupProjectWithBoardViewAndTestType()` function performs:
    `ensureViewFirst(projectId, 'board', 'BOARD')`
 3. **Link repository to project with the board view** —
    `ensureRepositoryLinkedToProject(projectId, owner, repoName, boardViewId)`
-4. **Create "Test" issue type** — `ensureIssueType(projectId, 'Test', ...)`
-5. **Create "Status" single-select field on Test type** with options:
-   `PASS`, `FAIL`, `BLOCKED`, `SKIPPED` —
-   `ensureCustomField(projectId, testIssueTypeId, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED'])`
+4. **Ensure native issue type "Test"** — `ensureIssueType(owner, repoName, 'Test', ...)`.
+   Owner-level GitHub feature: needs PAT scope `user` (personal) or `admin:org`
+   (organization). Without it the setup warns and continues (returns `null`).
+5. **Ensure owner-level issue field "Status"** with options `PASS`, `FAIL`,
+   `BLOCKED`, `SKIPPED` —
+   `ensureCustomField(owner, repoName, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED'])`.
+   Same scope requirement; on fallback it returns `null` and only board status
+   tracking is used.
+
+Both steps degrade gracefully: with only `repo` + `project` the test issues
+keep the `test` label and normal board tracking, and the run continues.
 
 All operations are idempotent: safe to re-run.
 
@@ -147,14 +154,14 @@ If any write operation fails (API error, rate limit, permissions):
   - Project:       Gameotron Konzepte <RUN_ID> · <Theme> (created/reused)
   - Board view:    board (BOARD, position 1)
   - Repo linked:   yes (view: board)
-  - Test type:     Test (created/reused)
-  - Status field:  Status (SINGLE_SELECT: PASS, FAIL, BLOCKED, SKIPPED)
+  - Test type:     Test (created/reused) | skipped (PAT needs user/admin:org)
+  - Status field:  Status (SINGLE_SELECT: PASS, FAIL, BLOCKED, SKIPPED) | skipped (PAT scope)
   RESULT: PASS — repository and project prepared
      or
   RESULT: FAIL — pipeline stopped (see error above)
   ```
 - Log line in `YYYYMMDD_HHMMSS.log`:
-  - pass: `[HHmmss] github_setup_agent: pat=set owner=<x> rest=reachable graphql=reachable repo=<url> project=<url> board=board test-type=Test → PASS`
+  - pass: `[HHmmss] github_setup_agent: pat=set owner=<x> rest=reachable graphql=reachable repo=<url> project=<url> board=board test-type=Test|label-fallback → PASS`
   - fail: `[HHmmss] github_setup_agent: FAILED (<check>) — pipeline stopped`
   - setup fail: `[HHmmss] github_setup_agent: SETUP FAILED (<operation>: <error>) — pipeline stopped`
 

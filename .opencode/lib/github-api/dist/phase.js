@@ -25,6 +25,13 @@ exports.buildDeployPushOps = buildDeployPushOps;
 exports.buildCommitOps = buildCommitOps;
 exports.buildBoardStatusOps = buildBoardStatusOps;
 exports.buildBoardBeginOps = buildBoardBeginOps;
+exports.parseTestcaseRefs = parseTestcaseRefs;
+exports.parseReviewCaseRefs = parseReviewCaseRefs;
+exports.allTestcaseRefs = allTestcaseRefs;
+exports.buildTestIssueOps = buildTestIssueOps;
+exports.buildTestStatusBatchOps = buildTestStatusBatchOps;
+exports.buildTestStatusAllOps = buildTestStatusAllOps;
+exports.buildTestStatusOps = buildTestStatusOps;
 exports.renderReport = renderReport;
 exports.formatSummaryLine = formatSummaryLine;
 const node_fs_1 = __importDefault(require("node:fs"));
@@ -503,6 +510,155 @@ function buildBoardBeginOps(runDir, title, body) {
         },
         { op: 'issue.status', project: ctx.board, title, status: 'In Progress' },
     ];
+}
+function truncateTitle(text, max = 200) {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+function readCaseLines(runDir, file) {
+    const full = node_path_1.default.join(runDir, file);
+    if (!node_fs_1.default.existsSync(full))
+        return [];
+    return node_fs_1.default
+        .readFileSync(full, 'utf8')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'));
+}
+/**
+ * Parse `testcases.txt` (one numbered test case per line).
+ */
+function parseTestcaseRefs(runDir) {
+    const cases = [];
+    for (const line of readCaseLines(runDir, 'testcases.txt')) {
+        const match = line.match(/^(\d+)\.\s*(.+)$/);
+        if (!match)
+            continue;
+        const id = match[1];
+        const rest = match[2].trim();
+        const steps = (rest.split('|')[0] || rest).trim();
+        if (!steps)
+            continue;
+        cases.push({
+            key: id,
+            title: truncateTitle(`Test ${id}: ${steps}`),
+            body: line,
+            source: 'puppeteer_agent',
+        });
+    }
+    return cases;
+}
+/**
+ * Parse `review_cases.txt` (`<ID> | <what to verify> | EXPECT: ...`).
+ */
+function parseReviewCaseRefs(runDir) {
+    const cases = [];
+    for (const line of readCaseLines(runDir, 'review_cases.txt')) {
+        if (/^OBSOLETE:/i.test(line))
+            continue;
+        const parts = line.split('|');
+        if (parts.length < 2)
+            continue;
+        const id = parts[0].trim();
+        const what = parts[1].trim();
+        if (!id || !what)
+            continue;
+        cases.push({
+            key: `review:${id}`,
+            title: truncateTitle(`Review ${id}: ${what}`),
+            body: line,
+            source: 'review_agent',
+        });
+    }
+    return cases;
+}
+function allTestcaseRefs(runDir) {
+    return [...parseTestcaseRefs(runDir), ...parseReviewCaseRefs(runDir)];
+}
+/**
+ * Create one real issue of type "Test" per testcase (idempotent by title) and
+ * add it to the run board. Call this right after testcases.txt/review_cases.txt
+ * are generated, BEFORE the tests execute.
+ */
+function buildTestIssueOps(runDir) {
+    const ctx = deriveRun(runDir);
+    const cases = allTestcaseRefs(runDir);
+    if (cases.length === 0)
+        return [];
+    const ops = [
+        { op: 'repo.ensure', repo: ctx.repo },
+        { op: 'project.ensure', title: ctx.board },
+    ];
+    for (const testcase of cases) {
+        ops.push({
+            op: 'issue.ensure',
+            repo: ctx.repo,
+            title: testcase.title,
+            body: `${testcase.body}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
+            labels: ['test'],
+            labelColors: { test: '0e8a16' },
+            addToProject: ctx.board,
+            issueType: 'Test',
+        });
+    }
+    return ops;
+}
+function resolveTestcase(cases, key) {
+    const wanted = key.trim().replace(/^#/, '');
+    const found = cases.find((c) => c.key === wanted) ||
+        cases.find((c) => c.key === `review:${wanted}`);
+    if (!found) {
+        throw new Error(`testcase "${key}" not found in testcases.txt / review_cases.txt`);
+    }
+    return found;
+}
+/**
+ * Set the board Status of MANY test issues in ONE queue/process (the publisher
+ * resolves project, field and items once, so a batch of ~100 is cheap).
+ * Unknown keys are skipped with a warning so one typo cannot drop the batch.
+ */
+function buildTestStatusBatchOps(runDir, updates) {
+    const ctx = deriveRun(runDir);
+    const cases = allTestcaseRefs(runDir);
+    const ops = [];
+    for (const update of updates) {
+        const wanted = update.key.trim().replace(/^#/, '');
+        const found = cases.find((c) => c.key === wanted) ||
+            cases.find((c) => c.key === `review:${wanted}`);
+        if (!found) {
+            console.warn(`[ghx] testcase "${update.key}" not found in testcases.txt / review_cases.txt — skipped`);
+            continue;
+        }
+        ops.push({
+            op: 'issue.status',
+            project: ctx.board,
+            title: found.title,
+            status: update.status,
+        });
+    }
+    return ops;
+}
+/**
+ * Set the board Status of EVERY test issue of the run (e.g. all planned cases
+ * `In Progress` while a harness/probe pass is executing them).
+ */
+function buildTestStatusAllOps(runDir, status) {
+    const ctx = deriveRun(runDir);
+    return allTestcaseRefs(runDir).map((testcase) => ({
+        op: 'issue.status',
+        project: ctx.board,
+        title: testcase.title,
+        status,
+    }));
+}
+/**
+ * Set the board Status of ONE test issue, addressed by its stable testcase key
+ * (`12` for testcases.txt, `review:<id>` for review_cases.txt).
+ */
+function buildTestStatusOps(runDir, key, status) {
+    const ctx = deriveRun(runDir);
+    const found = resolveTestcase(allTestcaseRefs(runDir), key);
+    return [{ op: 'issue.status', project: ctx.board, title: found.title, status }];
 }
 // ---------------------------------------------------------------------------
 // Reporting

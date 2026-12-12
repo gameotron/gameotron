@@ -591,6 +591,180 @@ export function buildBoardBeginOps(runDir: string, title: string, body?: string)
 }
 
 // ---------------------------------------------------------------------------
+// Test issues (one real "Test"-typed issue per testcase)
+// ---------------------------------------------------------------------------
+
+export interface TestCaseRef {
+  /** Stable reference: numeric testcase ID or `review:<case-id>`. */
+  key: string;
+  title: string;
+  body: string;
+  source: 'puppeteer_agent' | 'review_agent';
+}
+
+function truncateTitle(text: string, max = 200): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+function readCaseLines(runDir: string, file: string): string[] {
+  const full = path.join(runDir, file);
+  if (!fs.existsSync(full)) return [];
+  return fs
+    .readFileSync(full, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'));
+}
+
+/**
+ * Parse `testcases.txt` (one numbered test case per line).
+ */
+export function parseTestcaseRefs(runDir: string): TestCaseRef[] {
+  const cases: TestCaseRef[] = [];
+  for (const line of readCaseLines(runDir, 'testcases.txt')) {
+    const match = line.match(/^(\d+)\.\s*(.+)$/);
+    if (!match) continue;
+    const id = match[1];
+    const rest = match[2].trim();
+    const steps = (rest.split('|')[0] || rest).trim();
+    if (!steps) continue;
+    cases.push({
+      key: id,
+      title: truncateTitle(`Test ${id}: ${steps}`),
+      body: line,
+      source: 'puppeteer_agent',
+    });
+  }
+  return cases;
+}
+
+/**
+ * Parse `review_cases.txt` (`<ID> | <what to verify> | EXPECT: ...`).
+ */
+export function parseReviewCaseRefs(runDir: string): TestCaseRef[] {
+  const cases: TestCaseRef[] = [];
+  for (const line of readCaseLines(runDir, 'review_cases.txt')) {
+    if (/^OBSOLETE:/i.test(line)) continue;
+    const parts = line.split('|');
+    if (parts.length < 2) continue;
+    const id = parts[0].trim();
+    const what = parts[1].trim();
+    if (!id || !what) continue;
+    cases.push({
+      key: `review:${id}`,
+      title: truncateTitle(`Review ${id}: ${what}`),
+      body: line,
+      source: 'review_agent',
+    });
+  }
+  return cases;
+}
+
+export function allTestcaseRefs(runDir: string): TestCaseRef[] {
+  return [...parseTestcaseRefs(runDir), ...parseReviewCaseRefs(runDir)];
+}
+
+/**
+ * Create one real issue of type "Test" per testcase (idempotent by title) and
+ * add it to the run board. Call this right after testcases.txt/review_cases.txt
+ * are generated, BEFORE the tests execute.
+ */
+export function buildTestIssueOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const cases = allTestcaseRefs(runDir);
+  if (cases.length === 0) return [];
+
+  const ops: PublishOp[] = [
+    { op: 'repo.ensure', repo: ctx.repo },
+    { op: 'project.ensure', title: ctx.board },
+  ];
+  for (const testcase of cases) {
+    ops.push({
+      op: 'issue.ensure',
+      repo: ctx.repo,
+      title: testcase.title,
+      body: `${testcase.body}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
+      labels: ['test'],
+      labelColors: { test: '0e8a16' },
+      addToProject: ctx.board,
+      issueType: 'Test',
+    });
+  }
+  return ops;
+}
+
+export interface TestStatusUpdate {
+  /** Testcase key: `12` (testcases.txt) or `review:<id>` (review_cases.txt). */
+  key: string;
+  /** Board Status option name, e.g. `In Progress`, `Done`, `Todo`. */
+  status: string;
+}
+
+function resolveTestcase(cases: TestCaseRef[], key: string): TestCaseRef {
+  const wanted = key.trim().replace(/^#/, '');
+  const found =
+    cases.find((c) => c.key === wanted) ||
+    cases.find((c) => c.key === `review:${wanted}`);
+  if (!found) {
+    throw new Error(`testcase "${key}" not found in testcases.txt / review_cases.txt`);
+  }
+  return found;
+}
+
+/**
+ * Set the board Status of MANY test issues in ONE queue/process (the publisher
+ * resolves project, field and items once, so a batch of ~100 is cheap).
+ * Unknown keys are skipped with a warning so one typo cannot drop the batch.
+ */
+export function buildTestStatusBatchOps(runDir: string, updates: TestStatusUpdate[]): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const cases = allTestcaseRefs(runDir);
+  const ops: PublishOp[] = [];
+  for (const update of updates) {
+    const wanted = update.key.trim().replace(/^#/, '');
+    const found =
+      cases.find((c) => c.key === wanted) ||
+      cases.find((c) => c.key === `review:${wanted}`);
+    if (!found) {
+      console.warn(`[ghx] testcase "${update.key}" not found in testcases.txt / review_cases.txt — skipped`);
+      continue;
+    }
+    ops.push({
+      op: 'issue.status',
+      project: ctx.board,
+      title: found.title,
+      status: update.status,
+    });
+  }
+  return ops;
+}
+
+/**
+ * Set the board Status of EVERY test issue of the run (e.g. all planned cases
+ * `In Progress` while a harness/probe pass is executing them).
+ */
+export function buildTestStatusAllOps(runDir: string, status: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  return allTestcaseRefs(runDir).map((testcase) => ({
+    op: 'issue.status' as const,
+    project: ctx.board,
+    title: testcase.title,
+    status,
+  }));
+}
+
+/**
+ * Set the board Status of ONE test issue, addressed by its stable testcase key
+ * (`12` for testcases.txt, `review:<id>` for review_cases.txt).
+ */
+export function buildTestStatusOps(runDir: string, key: string, status: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const found = resolveTestcase(allTestcaseRefs(runDir), key);
+  return [{ op: 'issue.status', project: ctx.board, title: found.title, status }];
+}
+
+// ---------------------------------------------------------------------------
 // Reporting
 // ---------------------------------------------------------------------------
 

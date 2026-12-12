@@ -45,6 +45,9 @@ Perform static code review, identify bugs, and generate timestamped buglist file
 6. PROBE REUSE (not a rewrite):
    - Run the existing `_review_probe.cjs` with `--cases all`; read
      `review_probe_summary.json` (counts + delta vs. last cycle).
+   - Mark the probe cases `In Progress` before the pass and set their final
+     statuses in one batched `ghx tests status` call afterwards (see
+     "GitHub test issues").
    - Add new findings as case lines in `review_cases.txt` — edit the probe frame
      only if a case genuinely needs a new capability, never to restart it.
 
@@ -91,6 +94,26 @@ once per run and reused in every cycle — never recreated or rewritten per cycl
   hit detection remains `puppeteer_agent`'s job.
 - **Cycle cost:** first review = one write for the probe frame; every later
   cycle = one probe run + one summary read. No per-cycle write/edit loop.
+
+## GitHub test issues (board visibility)
+
+`review_cases.txt` lines are mirrored on the run board exactly like
+`testcases.txt`, so the probe pass is visible. All commands are
+**non-blocking**: on failure log a warning and continue.
+
+1. After creating or extending `review_cases.txt`:
+   `node .opencode/lib/github-api/ghx.mjs tests issues --run <runDir>`
+   (one `Review <id>: <what>` issue per case, idempotent by title).
+2. Before the probe pass:
+   `... tests status --run <runDir> --all --status "In Progress"` —
+   for a single-case run instead:
+   `... tests status --run <runDir> --id review:<id> --status "In Progress"`.
+3. After reading `review_probe_summary.json`, ONE batched call
+   (`--set` is repeatable):
+   `... tests status --run <runDir> --set "review:<id>=Done" --set "review:<id2>=Todo" ...`
+   Mapping: `PASS → Done`, `FAIL/ERROR → Todo`, `OBSOLETE (SKIPPED) → Done`.
+   `Todo` keeps failing cases visibly on the board as work to redo; evidence
+   stays in the buglist and summary.
 
 ## Output
 For every issue found, create buglist entry. Save to buglist_HHmmss.txt.

@@ -77,6 +77,8 @@ export interface Issue {
     body: string | null;
     state: string;
     html_url: string;
+    /** GraphQL node ID — required for `updateIssueIssueType`. */
+    node_id: string;
     labels: {
         name: string;
         color: string;
@@ -193,25 +195,26 @@ export interface LinkRepositoryToProjectOptions {
     viewId?: string;
 }
 export interface CreateIssueTypeOptions {
-    projectId: string;
+    ownerId: string;
     name: string;
     description?: string;
+    /** IssueTypeColor enum: GRAY | BLUE | GREEN | YELLOW | ORANGE | RED | PINK | PURPLE */
     color?: string;
-    icon?: string;
+    isEnabled?: boolean;
 }
 export interface IssueType {
     id: string;
     name: string;
     description?: string;
     color?: string;
-    icon?: string;
+    isEnabled?: boolean;
 }
 export interface CreateCustomFieldOptions {
-    projectId: string;
-    issueTypeId: string;
+    ownerId: string;
     name: string;
     dataType: string;
     singleSelectOptions?: string[];
+    visibility?: 'ALL' | 'RESTRICTED';
 }
 export interface CustomField {
     id: string;

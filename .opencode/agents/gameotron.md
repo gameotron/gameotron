@@ -141,10 +141,16 @@ Phase 5: Implementation
   `puppeteer_agent` (both SUB, run in parallel). It commits testcases.txt /
   buglist_*.txt / runtime_errors_*.txt / test_report_*.txt and opens ONE real
   severity-labeled issue per bug, parsed deterministically from the buglists.
+- Testcase tracking: right after generating `testcases.txt` / `review_cases.txt`
+  the test agents run `ghx tests issues` (one real issue per testcase, issue
+  type `Test`, idempotent by title). Before each harness/probe pass they set
+  the executing cases `In Progress` (`ghx tests status --all`, filtered:
+  `--set "<id>=In Progress"`), and after the pass they set the results in ONE
+  batched call (`--set "<id>=Done"` / `Todo`). Status updates are non-blocking.
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * SUB review_agent (static analysis → buglist_HHmmss.txt)
-  * SUB puppeteer_agent in parallel — it generates `testcases.txt` itself each
-    cycle (STANDARD + GDD sections, every test one line; format in
+  * SUB puppeteer_agent in parallel — it generates `testcases.txt` once per run
+    (cycle 1; STANDARD + GDD sections, every test one line; format in
     puppeteer_agent.md) and writes runtime_errors_HHmmss.txt +
     test_report_HHmmss.txt (1:1 per plan line). Inputs: PATHs to gdd.md +
     index.html. It reuses the previous harness (max 2 debug iterations)
@@ -276,6 +282,10 @@ All GitHub work is deterministic and goes through
 | `board status --run <dir> --set "<title>=<Status>"` | one board status transition (repeatable) |
 | `board begin --run <dir> --title "<title>"` | ensure the draft issue exists + set Status `In Progress` (use at the START of a tracked task) |
 | `board finish --run <dir> --title "<title>"` | set the same issue's Status to `Done` (use when the task is finished) |
+| `tests issues --run <dir>` | one real issue per testcase (`testcases.txt` + `review_cases.txt`, issue type `Test`, idempotent by title) |
+| `tests status --run <dir> --id <n> --status "<Status>"` | board Status of one testcase issue (`n` or `review:<id>`) |
+| `tests status --run <dir> --set "<id>=<Status>" [--set ...]` | batched statuses (final results in ONE call) |
+| `tests status --run <dir> --all --status "In Progress"` | mark every planned testcase `In Progress` before a full harness/probe pass |
 | `costs --run <dir>` | wrap-up: writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share) from the OpenCode DB |
 | `run --queue <queue.json>` | generic escape hatch: execute a declarative op queue |
 

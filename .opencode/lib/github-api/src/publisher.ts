@@ -24,13 +24,15 @@ import {
   listItems,
   createDraftIssue,
   updateDraftIssue,
+  ensureIssueType,
+  setIssueType,
   editItemField,
   archiveItem,
   convertDraftIssue,
   addIssueToProject,
 } from './projects.js';
 import { createIssue, ensureLabel, listIssues } from './issues.js';
-import type { Issue, ProjectField, ProjectItem, ProjectV2 } from './types.js';
+import type { Issue, ProjectField, ProjectItem, ProjectV2, IssueType } from './types.js';
 import { mergeReadmeContent } from './phase.js';
 
 export interface RepoEnsureOp {
@@ -83,6 +85,8 @@ export interface IssueEnsureOp {
   labelDescriptions?: Record<string, string>;
   /** Board title; adds the issue to this project when set. */
   addToProject?: string;
+  /** Issue type name (owner/org level), e.g. "Test"; assigned idempotently. */
+  issueType?: string;
 }
 
 export interface StatusOp {
@@ -184,6 +188,7 @@ class PublisherContext {
   private itemCache = new Map<string, ProjectItem[]>();
   private issueCache = new Map<string, Issue[]>();
   private labelCache = new Set<string>();
+  private issueTypeCache = new Map<string, IssueType | null>();
 
   constructor(private readonly baseDir: string) {}
 
@@ -204,6 +209,14 @@ class PublisherContext {
     const created = await ensureProjectExists(title);
     this.projects = [...this.projects, created];
     return created;
+  }
+
+  async issueType(repo: string, name: string): Promise<IssueType | null> {
+    const key = `${repo}\u0000${name}`;
+    if (this.issueTypeCache.has(key)) return this.issueTypeCache.get(key) ?? null;
+    const type = await ensureIssueType(process.env.GITHUB_OWNER || '', repo, name);
+    this.issueTypeCache.set(key, type);
+    return type;
   }
 
   async fields(project: ProjectV2): Promise<ProjectField[]> {
@@ -459,6 +472,16 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
         });
         ctx.rememberIssue(op.repo, issue);
         inc(counts, 'issue.created');
+      }
+
+      if (op.issueType && issue.node_id) {
+        const type = await ctx.issueType(op.repo, op.issueType);
+        if (type) {
+          await setIssueType(issue.node_id, type.id);
+          inc(counts, 'issue.typed');
+        } else {
+          inc(counts, 'issue.type.unavailable');
+        }
       }
 
       if (op.addToProject) {

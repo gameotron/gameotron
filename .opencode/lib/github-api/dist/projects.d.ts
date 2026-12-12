@@ -120,33 +120,42 @@ export declare function getRepositoryIdByOwnerAndName(repoOwner: string, repoNam
  */
 export declare function ensureRepositoryLinkedToProject(projectId: string, repoOwner: string, repoName: string, viewId?: string): Promise<void>;
 /**
- * List issue types in a project
+ * List issue types available to a repository (owner/org level).
  */
-export declare function listIssueTypes(projectId: string): Promise<IssueType[]>;
+export declare function listIssueTypes(repoOwner: string, repoName: string): Promise<IssueType[]>;
 /**
- * Create a custom issue type in a project
+ * Create an issue type at the owner/org level.
+ * `ownerId` is the owner's GraphQL node ID (user or organization).
  */
 export declare function createIssueType(options: CreateIssueTypeOptions): Promise<IssueType>;
 /**
- * Find issue type by name
+ * Find an issue type by name in the repository's owner.
  */
-export declare function findIssueTypeByName(projectId: string, name: string): Promise<IssueType | null>;
+export declare function findIssueTypeByName(repoOwner: string, repoName: string, name: string): Promise<IssueType | null>;
 /**
- * Ensure issue type exists
+ * Ensure an issue type exists at the owner/org level (create if missing).
+ * Returns null when the token/plan cannot manage native issue types.
  */
-export declare function ensureIssueType(projectId: string, name: string, description?: string, color?: string, icon?: string): Promise<IssueType>;
+export declare function ensureIssueType(repoOwner: string, repoName: string, name: string, description?: string, color?: string): Promise<IssueType | null>;
 /**
- * Create a custom field on an issue type
+ * Assign an issue type to an existing issue.
+ * `issueNodeId` is the issue's GraphQL node ID (REST `node_id`).
+ */
+export declare function setIssueType(issueNodeId: string, issueTypeId: string): Promise<void>;
+/**
+ * Create an owner-level issue field (the real GitHub "issue fields" API —
+ * issue types cannot own project-style fields).
  */
 export declare function createCustomField(options: CreateCustomFieldOptions): Promise<CustomField>;
 /**
- * List custom fields for an issue type
+ * List owner-level issue fields available to a repository.
  */
-export declare function listCustomFields(projectId: string, issueTypeId: string): Promise<CustomField[]>;
+export declare function listCustomFields(repoOwner: string, repoName: string): Promise<CustomField[]>;
 /**
- * Ensure custom field exists on issue type
+ * Ensure an owner-level issue field exists (create if missing).
+ * Returns null when the token/plan cannot manage issue fields.
  */
-export declare function ensureCustomField(projectId: string, issueTypeId: string, name: string, dataType: string, singleSelectOptions?: string[]): Promise<CustomField>;
+export declare function ensureCustomField(repoOwner: string, repoName: string, name: string, dataType: string, singleSelectOptions?: string[]): Promise<CustomField | null>;
 /**
  * COMPOSITE: Full project setup with board view, repo linking, and Test issue type
  */
@@ -159,8 +168,10 @@ export interface ProjectSetupOptions {
 export interface ProjectSetupResult {
     project: ProjectV2;
     boardView: ProjectView;
-    testIssueType: IssueType;
-    statusField: CustomField;
+    /** null when the token/plan cannot manage native issue types. */
+    testIssueType: IssueType | null;
+    /** null when the token/plan cannot manage native issue fields. */
+    statusField: CustomField | null;
 }
 export declare function setupProjectWithBoardViewAndTestType(options: ProjectSetupOptions): Promise<ProjectSetupResult>;
 //# sourceMappingURL=projects.d.ts.map

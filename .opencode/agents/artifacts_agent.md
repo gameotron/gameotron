@@ -45,6 +45,7 @@ Checkpoint E (after juice):   juiced index.html
   - `index.html` (code_agent / bugfix_agent / juice_agent)
   - `buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt` (review/puppeteer)
   - `testcases.txt` (test plan from puppeteer_agent, generated once per run)
+  - `review_cases.txt` (static probe cases from review_agent, one Test issue per line)
 - env: `GITHUB_PAT` (classic PAT, scopes: `repo`, `project`)
 - env: `GITHUB_OWNER` (GitHub user or org login that owns repo + project)
 
@@ -61,7 +62,8 @@ Checkpoint E (after juice):   juiced index.html
 | `audio_direction.txt` | `audio_direction.txt` | draft issue, title prefix `Audio Direction:` |
 | `visual_direction.txt` | `visual_direction.txt` | draft issue, title prefix `Visual Direction:` |
 | `index.html` | `index.html` | none (push only) |
-| `testcases.txt` | `testcases.txt` | none (push only) |
+| `testcases.txt` | `testcases.txt` | one **Test issue per line** — created by `puppeteer_agent` via `ghx tests issues`, not by checkpoint C (push only here) |
+| `review_cases.txt` | `review_cases.txt` | one **Test issue per line** — created by `review_agent` via `ghx tests issues` (push only here) |
 | `buglist_*.txt` | same filename | **real issues** in the run's repo + added to the board |
 | `runtime_errors_*.txt` | same filename | none (push only) |
 | `test_report_*.txt` | same filename | none (push only) |

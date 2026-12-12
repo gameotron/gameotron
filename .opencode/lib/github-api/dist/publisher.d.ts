@@ -46,6 +46,8 @@ export interface IssueEnsureOp {
     labelDescriptions?: Record<string, string>;
     /** Board title; adds the issue to this project when set. */
     addToProject?: string;
+    /** Issue type name (owner/org level), e.g. "Test"; assigned idempotently. */
+    issueType?: string;
 }
 export interface StatusOp {
     op: 'issue.status';

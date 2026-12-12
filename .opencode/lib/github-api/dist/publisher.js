@@ -34,6 +34,7 @@ class PublisherContext {
     itemCache = new Map();
     issueCache = new Map();
     labelCache = new Set();
+    issueTypeCache = new Map();
     constructor(baseDir) {
         this.baseDir = baseDir;
     }
@@ -55,6 +56,14 @@ class PublisherContext {
         const created = await (0, projects_js_1.ensureProjectExists)(title);
         this.projects = [...this.projects, created];
         return created;
+    }
+    async issueType(repo, name) {
+        const key = `${repo}\u0000${name}`;
+        if (this.issueTypeCache.has(key))
+            return this.issueTypeCache.get(key) ?? null;
+        const type = await (0, projects_js_1.ensureIssueType)(process.env.GITHUB_OWNER || '', repo, name);
+        this.issueTypeCache.set(key, type);
+        return type;
     }
     async fields(project) {
         const cached = this.fieldCache.get(project.id);
@@ -284,6 +293,16 @@ async function executeOp(ctx, op, state) {
                 });
                 ctx.rememberIssue(op.repo, issue);
                 inc(counts, 'issue.created');
+            }
+            if (op.issueType && issue.node_id) {
+                const type = await ctx.issueType(op.repo, op.issueType);
+                if (type) {
+                    await (0, projects_js_1.setIssueType)(issue.node_id, type.id);
+                    inc(counts, 'issue.typed');
+                }
+                else {
+                    inc(counts, 'issue.type.unavailable');
+                }
             }
             if (op.addToProject) {
                 const project = await ctx.ensureProject(op.addToProject);
