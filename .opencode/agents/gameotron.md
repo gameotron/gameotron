@@ -102,7 +102,13 @@ Phase 2: Ideation [INLINE]
   real issue — additive, never blocks the pipeline)
 
 Phase 3: Design [INLINE]
-- Follow `.opencode/agents/gdd_agent.md`: create gdd.md for the selected concept
+- GDD (status tracked per issue):
+  1. `ghx board begin --run <runDir> --title "GDD: <game title>"`
+     → ensures the draft issue exists and sets Status = `In Progress`
+  2. Follow `.opencode/agents/gdd_agent.md`: create gdd.md for the selected concept
+  3. `ghx board finish --run <runDir> --title "GDD: <game title>"`
+     → Status = `Done`
+- Status updates are non-blocking: on failure log a warning and continue.
 
 Phase 4: Concept Development [INLINE]
 - Audio Direction (status tracked per issue):
@@ -122,8 +128,9 @@ Phase 4: Concept Development [INLINE]
   once: `node .opencode/lib/github-api/ghx.mjs publish checkpoint A --run <runDir>`
   commits gdd.md + audio_direction.txt + visual_direction.txt and creates/reuses
   the three draft issues ("GDD:", "Audio Direction:", "Visual Direction:") —
-  the two direction drafts already created by `board begin` are reused by title
-  prefix and their bodies are filled in.
+  all three drafts were already created by `board begin` during their phases
+  and are reused by title prefix; their bodies are filled in and their status
+  is left untouched.
 
 Phase 5: Implementation
 - SUB: `code_agent` implements the game as a single index.html (touch + mouse)

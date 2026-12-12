@@ -12,6 +12,24 @@ Create a comprehensive Game Design Document from a selected game concept.
 - Selected concept number and description
 - Full scoring table from evaluation_agent
 - Expert notes from browsergame_expert
+- GitHub board `Gameotron Konzepte <RUN_ID> · <Theme>` (run repo naming scheme in `projects_agent.md`)
+
+## GitHub board status (REQUIRED — per issue, interleaved with the work)
+The "GDD:" draft issue tracks this task. Use the SAME title for both calls:
+`GDD: <game title>` (working title from the selected concept; if not known yet,
+use `GDD: <RUN_ID>`). It must start with `GDD:` so checkpoint A reuses the
+issue by title prefix.
+
+| Moment | Status | Command |
+|---|---|---|
+| Immediately before writing the GDD | **In Progress** | `node .opencode/lib/github-api/ghx.mjs board begin --run gameotron_output/<RUN_ID> --title "GDD: <game title>"` |
+| After `gdd.md` is written | **Done** | `node .opencode/lib/github-api/ghx.mjs board finish --run gameotron_output/<RUN_ID> --title "GDD: <game title>"` |
+
+- `board begin` ensures the draft issue exists (checkpoint A would otherwise create
+  it only later) and sets the Status field to `In Progress` in one queue.
+- Status updates are non-blocking: if a command fails, log a warning and continue
+  writing the GDD (the run artifacts stay valid).
+- Never set `Done` before `gdd.md` is written.
 
 ## Capabilities
 - GDD creation

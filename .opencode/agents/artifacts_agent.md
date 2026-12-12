@@ -79,11 +79,11 @@ Checkpoint E (after juice):   juiced index.html
    - commits the checkpoint's files (path-idempotent, compares content, creates
      a new commit per changed file),
    - for A: creates/reuses the three design draft issues (idempotent by title
-     prefix; body = file content + source footer). The "Audio Direction:" and
-     "Visual Direction:" drafts normally already exist because `ghx board
-     begin` created them when their Phase-4 work started — they are reused by
-     prefix, their bodies are updated with the finished file content, and their
-     Status set by `board begin`/`board finish` is left untouched,
+     prefix; body = file content + source footer). The "GDD:", "Audio
+     Direction:" and "Visual Direction:" drafts normally already exist because
+     `ghx board begin` created them when their work started — they are reused
+     by prefix, their bodies are updated with the finished file content, and
+     their Status set by `board begin`/`board finish` is left untouched,
    - for C: parses every `[CRITICAL|HIGH|MEDIUM|LOW]` entry from all
      `buglist_*.txt` files (everything after `FIXED BUGS:` is ignored), ensures
      the severity labels, creates one real issue per bug (idempotent by exact
@@ -116,11 +116,11 @@ Checkpoint E (after juice):   juiced index.html
 
 ## Gotchas
 - Never call the GitHub API directly — `ghx` is the only interface
-- The Phase-4 production of `audio_direction.txt` / `visual_direction.txt`
-  carries its own status tracking: the orchestrator runs `ghx board begin`
-  (→ `In Progress`) before the work and `ghx board finish` (→ `Done`) after it.
-  Checkpoint A must NOT reset those statuses — it only reuses the drafts and
-  fills their bodies
+- The Phase-3 GDD and the Phase-4 production of `audio_direction.txt` /
+  `visual_direction.txt` carry their own status tracking: the orchestrator runs
+  `ghx board begin` (→ `In Progress`) before the work and `ghx board finish`
+  (→ `Done`) after it. Checkpoint A must NOT reset those statuses — it only
+  reuses the drafts and fills their bodies
 - Never paste artifact contents into tool arguments or the conversation; the
   publisher reads the files itself
 - Bug issues are REAL issues (closeable/trackable); closing them later goes
