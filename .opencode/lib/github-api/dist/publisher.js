@@ -342,6 +342,20 @@ async function executeOp(ctx, op, state) {
             const items = await ctx.items(project);
             const existing = findItem(items, { title: op.title, titlePrefix: op.titlePrefix });
             if (existing) {
+                // Refresh the body of a reused draft (e.g. the Audio/Visual Direction
+                // drafts are pre-created when their phase starts and filled at
+                // checkpoint A). Never touch real issues — they may have been
+                // converted from a draft on purpose.
+                if (op.body !== undefined && existing.content?.__typename === 'DraftIssue') {
+                    const draftIssueId = existing.content.id;
+                    if (draftIssueId && existing.content.body !== op.body) {
+                        // Pass the current title explicitly so only the body changes
+                        // (checkpoint A reuses a differently-suffixed Phase-4 title).
+                        await (0, projects_js_1.updateDraftIssue)({ draftIssueId, title: existing.title, body: op.body });
+                        inc(counts, 'draft.updated');
+                        return;
+                    }
+                }
                 inc(counts, 'draft.reused');
                 return;
             }

@@ -20,13 +20,15 @@ YOURSELF directly in this session and spawn only four specialist subagents.
   `.opencode/agents/<name>.md` ONCE and follow it as the authoritative task
   spec (its Input/Process/Output sections define the work). Read it only
   when its phase starts — never preload all spec files.
-- **Direct GitHub API via shared client:** ALL GitHub operations use the shared
-  Octokit.js client in `.opencode/lib/github-api/` (REST for repos, GraphQL
-  for Projects v2). Import and call functions directly in `execute` calls —
-  batch repetitive operations in loops, never one round-trip per operation.
-  The spec files of projects/artifacts/juice/deployment/github_setup_agent
-  contain the patterns. Content phases only write local files; publishing
-  phases commit files and manipulate Projects v2 via the shared library.
+- **GitHub boundary:** ALL queue-based GitHub work goes through one CLI:
+  `node .opencode/lib/github-api/ghx.mjs <command> --run <runDir>`.
+  Agents never import `@octokit/*` and never call the API inline. Content
+  phases only write local files; `ghx` resolves all IDs, batches the calls, is
+  idempotent and writes a compact summary plus the phase report. The ONE
+  exception is Phase 0 repository/project setup (board view, repo linking,
+  Test issue type), which is a direct shared-library call described in
+  `github_setup_agent.md` because `ghx preflight` is verification-only.
+  Command reference: `.opencode/lib/github-api/README.md`.
 - **Context hygiene (measures 3+5):**
   * Pass file PATHS (+ a 2-3 line summary), never file contents, when handing
     work to a subagent — the subagent reads what it needs itself.
@@ -93,31 +95,45 @@ Phase 2: Ideation [INLINE]
   Without `approval_override` this gate must NOT be shown.
 - Follow `.opencode/agents/evaluation_agent.md`: weighted ranking → selected_concept.txt
 - **Publish per `.opencode/agents/projects_agent.md`** (naming scheme there:
-  `gameotron-<RUN_ID>-<theme-slug>`): draft issues per concept, score fields,
-  three input files committed + linked in the selected-concept draft, archive
-  the 19 losers, convert the winner to a real issue — **as a single batched
-  execute loop** using the shared GitHub API client, additive, never blocks the pipeline
+  `gameotron-<RUN_ID>-<theme-slug>`), one deterministic command:
+  `node .opencode/lib/github-api/ghx.mjs publish concepts --run <runDir>`
+  (draft issues per concept, score fields, three input files committed + linked
+  in the selected-concept draft, the 19 losers archived, winner converted to a
+  real issue — additive, never blocks the pipeline)
 
 Phase 3: Design [INLINE]
 - Follow `.opencode/agents/gdd_agent.md`: create gdd.md for the selected concept
 
 Phase 4: Concept Development [INLINE]
-- Follow `.opencode/agents/audio_agent.md` → audio_direction.txt
-- Follow `.opencode/agents/visual_agent.md` → visual_direction.txt
+- Audio Direction (status tracked per issue):
+  1. `ghx board begin --run <runDir> --title "Audio Direction: <game title>"`
+     → ensures the draft issue exists and sets Status = `In Progress`
+  2. Follow `.opencode/agents/audio_agent.md` → audio_direction.txt
+  3. `ghx board finish --run <runDir> --title "Audio Direction: <game title>"`
+     → Status = `Done`
+- Visual Direction (status tracked per issue):
+  1. `ghx board begin --run <runDir> --title "Visual Direction: <game title>"`
+     → ensures the draft issue exists and sets Status = `In Progress`
+  2. Follow `.opencode/agents/visual_agent.md` → visual_direction.txt
+  3. `ghx board finish --run <runDir> --title "Visual Direction: <game title>"`
+     → Status = `Done`
+- Status updates are non-blocking: on failure log a warning and continue.
 - **Publish checkpoint A (merged):** follow `.opencode/agents/artifacts_agent.md`
-  once to commit gdd.md + audio_direction.txt + visual_direction.txt and add
-  the three draft issues ("GDD:", "Audio Direction:", "Visual Direction:")
-  using the shared GitHub API client in a single batched execute loop
+  once: `node .opencode/lib/github-api/ghx.mjs publish checkpoint A --run <runDir>`
+  commits gdd.md + audio_direction.txt + visual_direction.txt and creates/reuses
+  the three draft issues ("GDD:", "Audio Direction:", "Visual Direction:") —
+  the two direction drafts already created by `board begin` are reused by title
+  prefix and their bodies are filled in.
 
 Phase 5: Implementation
 - SUB: `code_agent` implements the game as a single index.html (touch + mouse)
-- **Publish checkpoint B:** artifacts spec → commit index.html (batched, byte-exact)
+- **Publish checkpoint B:** `ghx publish checkpoint B --run <runDir>` → commits index.html
 - **Publish checkpoint C:** before any bugfix work runs, publish the review/test
-  files AND open the issues (bugfix needs them for board tracking): after
-  `review_agent` + `puppeteer_agent` (both SUB, run in parallel), follow the
-  artifacts spec once to commit testcases.txt / buglist_*.txt /
-  runtime_errors_*.txt / test_report_*.txt and to open ONE real severity-labeled
-  issue per bug — creation in ONE batched execute loop
+  files AND open the issues (bugfix needs them for board tracking):
+  `ghx publish checkpoint C --run <runDir>` after `review_agent` +
+  `puppeteer_agent` (both SUB, run in parallel). It commits testcases.txt /
+  buglist_*.txt / runtime_errors_*.txt / test_report_*.txt and opens ONE real
+  severity-labeled issue per bug, parsed deterministically from the buglists.
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * SUB review_agent (static analysis → buglist_HHmmss.txt)
   * SUB puppeteer_agent in parallel — it generates `testcases.txt` itself each
@@ -131,20 +147,24 @@ Phase 5: Implementation
     issue In Progress → Done, never batch-set, IDs resolved fresh)
   * index.html fixes are pushed ONLY ONCE after the final cycle
     (publish checkpoint D) — no push per cycle
-- **Publish checkpoint D (once, after the loop):** artifacts spec → commit the
-  final index.html + all updated buglists (batched)
+- **Publish checkpoint D (once, after the loop):**
+  `ghx publish checkpoint D --run <runDir>` → commits the final index.html +
+  all updated buglists
 
 Phase 5.5: Polish [INLINE]
 - Follow `.opencode/agents/juice_agent.md`: max 5 gaps, surgical additions
-  behind juiceEnabled, one real issue per gap (batched loop), per-issue status
-  In Progress → Done, push juice_gaps.txt + juice_report.txt (sha on update)
-- **Publish checkpoint E:** commit the juiced index.html (batched)
+  behind juiceEnabled. The agent writes `juice_gaps.txt` (human) +
+  `juice_gaps.json` (machine), then runs `ghx juice plan --run <runDir>`
+  (one real issue per gap, batched) and updates status per feature with
+  `ghx board status`.
+- **Publish checkpoint E:** `ghx publish checkpoint E --run <runDir>` →
+  commits the juiced index.html
 
 Phase 6: Deployment [INLINE]
-- Follow `.opencode/agents/deployment_agent.md`: one real issue per action
-  (batched), per-action status In Progress → Done, push build/index.html,
-  description.txt, tags.txt, butler-log.txt, butler status as auth check
-- Ask for explicit user confirmation before any Butler upload runs
+- Follow `.opencode/agents/deployment_agent.md`: `ghx deploy issues --run <runDir>`
+  opens one real issue per action; per-action status via
+  `ghx board status --set "<action title>=<Status>"`
+- `ghx deploy push --run <runDir>` commits build/index.html, description.txt,
   tags.txt, butler-log.txt AND syncs README.md from description.txt
 - Butler upload is **disabled by default**: the action issue is created but stays
   `Todo`. After deployment finishes, print the hint:
@@ -247,6 +267,8 @@ All GitHub work is deterministic and goes through
 | `deploy push --run <dir>` | README sync from description.txt + output file commits |
 | `commit <file...> --run <dir>` | commit arbitrary run-folder files (e.g. `juice_report.txt`) |
 | `board status --run <dir> --set "<title>=<Status>"` | one board status transition (repeatable) |
+| `board begin --run <dir> --title "<title>"` | ensure the draft issue exists + set Status `In Progress` (use at the START of a tracked task) |
+| `board finish --run <dir> --title "<title>"` | set the same issue's Status to `Done` (use when the task is finished) |
 | `costs --run <dir>` | wrap-up: writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share) from the OpenCode DB |
 | `run --queue <queue.json>` | generic escape hatch: execute a declarative op queue |
 

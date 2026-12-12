@@ -10,6 +10,7 @@ exports.createField = createField;
 exports.ensureField = ensureField;
 exports.listItems = listItems;
 exports.createDraftIssue = createDraftIssue;
+exports.updateDraftIssue = updateDraftIssue;
 exports.editItemField = editItemField;
 exports.archiveItem = archiveItem;
 exports.convertDraftIssue = convertDraftIssue;
@@ -18,6 +19,24 @@ exports.getProjectId = getProjectId;
 exports.findItemByTitlePrefix = findItemByTitlePrefix;
 exports.getFieldId = getFieldId;
 exports.getOptionId = getOptionId;
+exports.listViews = listViews;
+exports.createView = createView;
+exports.updateView = updateView;
+exports.reorderViews = reorderViews;
+exports.findViewByName = findViewByName;
+exports.ensureView = ensureView;
+exports.ensureViewFirst = ensureViewFirst;
+exports.linkRepositoryToProject = linkRepositoryToProject;
+exports.getRepositoryIdByOwnerAndName = getRepositoryIdByOwnerAndName;
+exports.ensureRepositoryLinkedToProject = ensureRepositoryLinkedToProject;
+exports.listIssueTypes = listIssueTypes;
+exports.createIssueType = createIssueType;
+exports.findIssueTypeByName = findIssueTypeByName;
+exports.ensureIssueType = ensureIssueType;
+exports.createCustomField = createCustomField;
+exports.listCustomFields = listCustomFields;
+exports.ensureCustomField = ensureCustomField;
+exports.setupProjectWithBoardViewAndTestType = setupProjectWithBoardViewAndTestType;
 const client_js_1 = require("./client.js");
 const graphql = (0, client_js_1.createGraphQLClient)();
 const owner = (0, client_js_1.getGitHubOwner)();
@@ -65,6 +84,7 @@ const PROJECT_ITEM_FRAGMENT = `
         url
       }
       ... on DraftIssue {
+        id
         title
         body
       }
@@ -392,6 +412,25 @@ async function createDraftIssue(options) {
     });
 }
 /**
+ * Update an existing draft issue (title and/or body).
+ * `draftIssueId` is the DraftIssue content ID, not the project item ID.
+ */
+async function updateDraftIssue(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { draftIssueId, title, body } = options;
+        const mutation = `
+      mutation($draftIssueId: ID!, $title: String, $body: String) {
+        updateProjectV2DraftIssue(input: { draftIssueId: $draftIssueId, title: $title, body: $body }) {
+          draftIssue {
+            id
+          }
+        }
+      }
+    `;
+        await graphql(mutation, { draftIssueId, title, body });
+    });
+}
+/**
  * Edit a field value on a project item
  */
 async function editItemField(options) {
@@ -555,5 +594,363 @@ async function getOptionId(projectId, fieldName, optionName) {
         return null;
     const option = field.options.find(o => o.name === optionName);
     return option?.id || null;
+}
+/**
+ * PROJECT V2 VIEWS
+ */
+const VIEW_FRAGMENT = `
+  fragment ProjectViewFields on ProjectV2View {
+    id
+    name
+    layout
+    number
+    visible
+  }
+`;
+/**
+ * List all views in a project
+ */
+async function listViews(projectId) {
+    return (0, client_js_1.withRetry)(async () => {
+        const query = `
+      query($projectId: ID!) {
+        node(id: $projectId) {
+          ... on ProjectV2 {
+            views(first: 50) {
+              nodes {
+                ...ProjectViewFields
+              }
+            }
+          }
+        }
+      }
+      ${VIEW_FRAGMENT}
+    `;
+        const data = await graphql(query, { projectId });
+        return data.node?.views?.nodes || [];
+    });
+}
+/**
+ * Create a new view in a project
+ */
+async function createView(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, name, layout } = options;
+        const mutation = `
+      mutation($projectId: ID!, $name: String!, $layout: ProjectV2ViewLayout!) {
+        createProjectV2View(input: { projectId: $projectId, name: $name, layout: $layout }) {
+          view {
+            ...ProjectViewFields
+          }
+        }
+      }
+      ${VIEW_FRAGMENT}
+    `;
+        const data = await graphql(mutation, { projectId, name, layout });
+        return data.createProjectV2View.view;
+    });
+}
+/**
+ * Update a view (name and/or layout)
+ */
+async function updateView(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, viewId, name, layout } = options;
+        const mutation = `
+      mutation($projectId: ID!, $viewId: ID!, $name: String, $layout: ProjectV2ViewLayout) {
+        updateProjectV2View(input: { projectId: $projectId, viewId: $viewId, name: $name, layout: $layout }) {
+          view {
+            ...ProjectViewFields
+          }
+        }
+      }
+      ${VIEW_FRAGMENT}
+    `;
+        const data = await graphql(mutation, { projectId, viewId, name, layout });
+        return data.updateProjectV2View.view;
+    });
+}
+/**
+ * Reorder views in a project
+ */
+async function reorderViews(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, viewIds } = options;
+        const mutation = `
+      mutation($projectId: ID!, $viewIds: [ID!]!) {
+        reorderProjectV2Views(input: { projectId: $projectId, viewIds: $viewIds }) {
+          clientMutationId
+        }
+      }
+    `;
+        await graphql(mutation, { projectId, viewIds });
+    });
+}
+/**
+ * Find view by name
+ */
+async function findViewByName(projectId, name) {
+    const views = await listViews(projectId);
+    return views.find(v => v.name === name) || null;
+}
+/**
+ * Ensure a view exists with given name and layout (create if not found)
+ */
+async function ensureView(projectId, name, layout) {
+    const existing = await findViewByName(projectId, name);
+    if (existing) {
+        // Update layout if different
+        if (existing.layout !== layout) {
+            console.log(`[GitHub API] Updating view "${name}" layout to ${layout}...`);
+            return updateView({ projectId, viewId: existing.id, layout });
+        }
+        return existing;
+    }
+    console.log(`[GitHub API] Creating view "${name}" (${layout})...`);
+    return createView({ projectId, name, layout });
+}
+/**
+ * Ensure a view exists AND is at first position (move to front if needed)
+ */
+async function ensureViewFirst(projectId, name, layout) {
+    const view = await ensureView(projectId, name, layout);
+    // Get all views and check if our view is first
+    const views = await listViews(projectId);
+    if (views[0]?.id !== view.id) {
+        // Reorder: move our view to front
+        const newOrder = [view.id, ...views.filter(v => v.id !== view.id).map(v => v.id)];
+        console.log(`[GitHub API] Moving view "${name}" to first position...`);
+        await reorderViews({ projectId, viewIds: newOrder });
+    }
+    return view;
+}
+/**
+ * REPOSITORY-PROJECT LINKING
+ */
+/**
+ * Link a repository to a project (add to repo's projects tab)
+ */
+async function linkRepositoryToProject(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, repositoryId, viewId } = options;
+        const mutation = `
+      mutation($projectId: ID!, $repositoryId: ID!, $viewId: ID) {
+        addProjectV2Repository(input: { projectId: $projectId, repositoryId: $repositoryId, viewId: $viewId }) {
+          projectV2Repository { id }
+        }
+      }
+    `;
+        await graphql(mutation, { projectId, repositoryId, viewId });
+    });
+}
+/**
+ * Get repository ID from owner and name
+ */
+async function getRepositoryIdByOwnerAndName(repoOwner, repoName) {
+    const query = `
+    query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) { id }
+    }
+  `;
+    const data = await graphql(query, { owner: repoOwner, name: repoName });
+    return data.repository?.id || '';
+}
+/**
+ * Ensure repository is linked to project with specific view
+ */
+async function ensureRepositoryLinkedToProject(projectId, repoOwner, repoName, viewId) {
+    const repoId = await getRepositoryIdByOwnerAndName(repoOwner, repoName);
+    if (!repoId) {
+        throw new Error(`Repository ${repoOwner}/${repoName} not found`);
+    }
+    console.log(`[GitHub API] Linking repository ${repoOwner}/${repoName} to project...`);
+    await linkRepositoryToProject({ projectId, repositoryId: repoId, viewId });
+}
+/**
+ * CUSTOM ISSUE TYPES
+ */
+const ISSUE_TYPE_FRAGMENT = `
+  fragment IssueTypeFields on IssueType {
+    id
+    name
+    description
+    color
+    icon
+  }
+`;
+/**
+ * List issue types in a project
+ */
+async function listIssueTypes(projectId) {
+    return (0, client_js_1.withRetry)(async () => {
+        const query = `
+      query($projectId: ID!) {
+        node(id: $projectId) {
+          ... on ProjectV2 {
+            issueTypes(first: 50) {
+              nodes {
+                ...IssueTypeFields
+              }
+            }
+          }
+        }
+      }
+      ${ISSUE_TYPE_FRAGMENT}
+    `;
+        const data = await graphql(query, { projectId });
+        return data.node?.issueTypes?.nodes || [];
+    });
+}
+/**
+ * Create a custom issue type in a project
+ */
+async function createIssueType(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, name, description, color, icon } = options;
+        const mutation = `
+      mutation($projectId: ID!, $name: String!, $description: String, $color: String, $icon: String) {
+        createIssueType(input: { projectId: $projectId, name: $name, description: $description, color: $color, icon: $icon }) {
+          issueType {
+            ...IssueTypeFields
+          }
+        }
+      }
+      ${ISSUE_TYPE_FRAGMENT}
+    `;
+        const data = await graphql(mutation, { projectId, name, description, color, icon });
+        return data.createIssueType.issueType;
+    });
+}
+/**
+ * Find issue type by name
+ */
+async function findIssueTypeByName(projectId, name) {
+    const types = await listIssueTypes(projectId);
+    return types.find(t => t.name === name) || null;
+}
+/**
+ * Ensure issue type exists
+ */
+async function ensureIssueType(projectId, name, description, color, icon) {
+    const existing = await findIssueTypeByName(projectId, name);
+    if (existing)
+        return existing;
+    console.log(`[GitHub API] Creating issue type "${name}"...`);
+    return createIssueType({ projectId, name, description, color, icon });
+}
+/**
+ * Create a custom field on an issue type
+ */
+async function createCustomField(options) {
+    return (0, client_js_1.withRetry)(async () => {
+        const { projectId, issueTypeId, name, dataType, singleSelectOptions } = options;
+        let mutation;
+        let variables = { projectId, issueTypeId, name };
+        if (dataType === 'SINGLE_SELECT' && singleSelectOptions) {
+            mutation = `
+        mutation($projectId: ID!, $issueTypeId: ID!, $name: String!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) {
+          createProjectV2Field(input: { projectId: $projectId, issueTypeId: $issueTypeId, name: $name, dataType: SINGLE_SELECT, singleSelectOptions: $options }) {
+            projectV2Field {
+              ... on ProjectV2SingleSelectField {
+                id
+                name
+                dataType
+                options { id name }
+              }
+            }
+          }
+        }
+      `;
+            variables.options = singleSelectOptions.map((opt, i) => ({ name: opt, color: COLORS[i % COLORS.length] }));
+        }
+        else {
+            mutation = `
+        mutation($projectId: ID!, $issueTypeId: ID!, $name: String!, $dataType: ProjectV2CustomFieldType!) {
+          createProjectV2Field(input: { projectId: $projectId, issueTypeId: $issueTypeId, name: $name, dataType: $dataType }) {
+            projectV2Field {
+              ... on ProjectV2Field {
+                id
+                name
+                dataType
+              }
+            }
+          }
+        }
+      `;
+            variables.dataType = dataType;
+        }
+        const data = await graphql(mutation, variables);
+        return data.createProjectV2Field.projectV2Field;
+    });
+}
+/**
+ * List custom fields for an issue type
+ */
+async function listCustomFields(projectId, issueTypeId) {
+    return (0, client_js_1.withRetry)(async () => {
+        const query = `
+      query($projectId: ID!, $issueTypeId: ID!) {
+        node(id: $projectId) {
+          ... on ProjectV2 {
+            issueType(id: $issueTypeId) {
+              fields(first: 50) {
+                nodes {
+                  ... on ProjectV2Field {
+                    id
+                    name
+                    dataType
+                  }
+                  ... on ProjectV2SingleSelectField {
+                    id
+                    name
+                    dataType
+                    options { id name }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    `;
+        const data = await graphql(query, { projectId, issueTypeId });
+        return data.node?.issueType?.fields?.nodes || [];
+    });
+}
+/**
+ * Ensure custom field exists on issue type
+ */
+async function ensureCustomField(projectId, issueTypeId, name, dataType, singleSelectOptions) {
+    const fields = await listCustomFields(projectId, issueTypeId);
+    const existing = fields.find(f => f.name === name);
+    if (existing)
+        return existing;
+    console.log(`[GitHub API] Creating custom field "${name}" (${dataType}) on issue type...`);
+    return createCustomField({ projectId, issueTypeId, name, dataType, singleSelectOptions });
+}
+async function setupProjectWithBoardViewAndTestType(options) {
+    const { projectTitle, repoOwner, repoName, boardViewName = 'board', } = options;
+    // 1. Ensure project exists
+    const project = await ensureProjectExists(projectTitle);
+    // 2. Ensure board view exists and is first
+    const boardView = await ensureViewFirst(project.id, boardViewName, 'BOARD');
+    // 3. Link repository to project with the board view
+    await ensureRepositoryLinkedToProject(project.id, repoOwner, repoName, boardView.id);
+    // 4. Create Test issue type
+    const testIssueType = await ensureIssueType(project.id, 'Test', 'Test case execution results', '0E8A16', // green
+    'check-circle');
+    // 5. Create Status field on Test issue type with PASS, FAIL, BLOCKED, SKIPPED
+    const statusField = await ensureCustomField(project.id, testIssueType.id, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED']);
+    console.log(`[GitHub API] Project setup complete: ${projectTitle}`);
+    console.log(`  - Board view: ${boardView.name} (${boardView.layout}) at position 1`);
+    console.log(`  - Repository linked: ${repoOwner}/${repoName}`);
+    console.log(`  - Test issue type: ${testIssueType.name}`);
+    console.log(`  - Status field: ${statusField.name} with options: PASS, FAIL, BLOCKED, SKIPPED`);
+    return {
+        project,
+        boardView,
+        testIssueType,
+        statusField,
+    };
 }
 //# sourceMappingURL=projects.js.map

@@ -569,6 +569,27 @@ export function buildBoardStatusOps(runDir: string, updates: StatusUpdate[]): Pu
   }));
 }
 
+/**
+ * Start a tracked piece of work: ensure the draft issue exists (e.g. the
+ * "Audio Direction:" / "Visual Direction:" drafts, which are otherwise only
+ * created at checkpoint A) and set its Status to "In Progress" in ONE queue.
+ * The same exact title must be used with `buildBoardStatusOps(..., 'Done')`
+ * when the work finishes.
+ */
+export function buildBoardBeginOps(runDir: string, title: string, body?: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  return [
+    {
+      op: 'draft.ensure',
+      project: ctx.board,
+      title,
+      titlePrefix: title,
+      body: body ?? `Work started (run ${ctx.runId}).\n`,
+    },
+    { op: 'issue.status', project: ctx.board, title, status: 'In Progress' },
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Reporting
 // ---------------------------------------------------------------------------

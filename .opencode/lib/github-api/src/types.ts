@@ -51,6 +51,8 @@ export interface ProjectItem {
   title: string;
   content: {
     __typename: string;
+    /** Content node ID (Issue id / DraftIssue id) — required for draft updates. */
+    id?: string;
     number?: number;
     title?: string;
     body?: string;

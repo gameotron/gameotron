@@ -15,6 +15,8 @@
 //   node .opencode/lib/github-api/ghx.mjs deploy push --run <runDir>
 //   node .opencode/lib/github-api/ghx.mjs commit <file...> --run <runDir>
 //   node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<title>=<Status>"
+//   node .opencode/lib/github-api/ghx.mjs board begin --run <runDir> --title "<exact issue title>"
+//   node .opencode/lib/github-api/ghx.mjs board finish --run <runDir> --title "<exact issue title>"
 //   node .opencode/lib/github-api/ghx.mjs run --queue <queue.json>
 //   node .opencode/lib/github-api/ghx.mjs costs --run <runDir>
 //
@@ -57,6 +59,7 @@ function parseArgs(argv) {
     else if (arg === '--queue') flags.queue = argv[++i];
     else if (arg === '--set') flags.sets.push(argv[++i]);
     else if (arg === '--title') flags.title = argv[++i];
+    else if (arg === '--body') flags.body = argv[++i];
     else if (arg === '--status') flags.status = argv[++i];
     else if (arg === '--action') flags.action = argv[++i];
     else if (arg === '--state') flags.state = argv[++i];
@@ -217,7 +220,7 @@ async function main() {
   const phase = await loadPhase();
 
   if (!command || command === 'help' || command === '--help') {
-    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | costs | run --queue <file>');
+    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | board begin | board finish | costs | run --queue <file>');
     return 0;
   }
 
@@ -370,6 +373,24 @@ async function main() {
     const ops = phase.buildBoardStatusOps(runDir, updates);
     return execute({
       label: 'board-status',
+      runDir,
+      ops,
+      flags,
+      runId: ctx.runId,
+      repo: ctx.repo,
+      project: ctx.board,
+    });
+  }
+
+  if (command === 'board' && (sub === 'begin' || sub === 'finish')) {
+    const title = flags.title;
+    if (!title) fail(`board ${sub} needs --title "<exact issue title>"`);
+    const ops =
+      sub === 'begin'
+        ? phase.buildBoardBeginOps(runDir, title, flags.body)
+        : phase.buildBoardStatusOps(runDir, [{ title, status: 'Done' }]);
+    return execute({
+      label: sub === 'begin' ? 'board-begin' : 'board-done',
       runDir,
       ops,
       flags,

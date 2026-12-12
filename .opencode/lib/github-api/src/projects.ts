@@ -72,6 +72,7 @@ const PROJECT_ITEM_FRAGMENT = `
         url
       }
       ... on DraftIssue {
+        id
         title
         body
       }
@@ -431,6 +432,32 @@ export async function createDraftIssue(options: CreateDraftIssueOptions): Promis
       addProjectV2DraftIssue: { projectItem: { id: string } };
     };
     return data.addProjectV2DraftIssue.projectItem.id;
+  });
+}
+
+/**
+ * Update an existing draft issue (title and/or body).
+ * `draftIssueId` is the DraftIssue content ID, not the project item ID.
+ */
+export async function updateDraftIssue(options: {
+  draftIssueId: string;
+  title?: string;
+  body?: string;
+}): Promise<void> {
+  return withRetry(async () => {
+    const { draftIssueId, title, body } = options;
+
+    const mutation = `
+      mutation($draftIssueId: ID!, $title: String, $body: String) {
+        updateProjectV2DraftIssue(input: { draftIssueId: $draftIssueId, title: $title, body: $body }) {
+          draftIssue {
+            id
+          }
+        }
+      }
+    `;
+
+    await graphql(mutation, { draftIssueId, title, body });
   });
 }
 

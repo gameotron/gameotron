@@ -22,6 +22,8 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 | `deploy push --run <dir>` | README sync from `description.txt` + commits of `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`. |
 | `commit <file...> --run <dir>` | Commit arbitrary run-folder files (e.g. `juice_report.txt`). |
 | `board status --run <dir> --set "<title>=<Status>"` | One board status transition; `--set` is repeatable. |
+| `board begin --run <dir> --title "<title>"` | Ensure a draft issue exists, then set its Status to `In Progress` (start of a tracked task). |
+| `board finish --run <dir> --title "<title>"` | Set the same issue's Status to `Done` (end of a tracked task). |
 | `costs --run <dir>` | Wrap-up report: reads the OpenCode session DB and writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share). |
 | `run --queue <queue.json>` | Generic escape hatch: execute a declarative op queue. |
 

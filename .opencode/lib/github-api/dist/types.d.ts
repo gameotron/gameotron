@@ -52,6 +52,8 @@ export interface ProjectItem {
     title: string;
     content: {
         __typename: string;
+        /** Content node ID (Issue id / DraftIssue id) — required for draft updates. */
+        id?: string;
         number?: number;
         title?: string;
         body?: string;
@@ -162,5 +164,62 @@ export interface EnsureLabelOptions {
     name: string;
     color: string;
     description?: string;
+}
+export interface ProjectView {
+    id: string;
+    name: string;
+    layout: string;
+    number: number;
+    visible: boolean;
+}
+export interface CreateViewOptions {
+    projectId: string;
+    name: string;
+    layout: 'BOARD' | 'TABLE' | 'ROADMAP';
+}
+export interface UpdateViewOptions {
+    projectId: string;
+    viewId: string;
+    name?: string;
+    layout?: 'BOARD' | 'TABLE' | 'ROADMAP';
+}
+export interface ReorderViewsOptions {
+    projectId: string;
+    viewIds: string[];
+}
+export interface LinkRepositoryToProjectOptions {
+    projectId: string;
+    repositoryId: string;
+    viewId?: string;
+}
+export interface CreateIssueTypeOptions {
+    projectId: string;
+    name: string;
+    description?: string;
+    color?: string;
+    icon?: string;
+}
+export interface IssueType {
+    id: string;
+    name: string;
+    description?: string;
+    color?: string;
+    icon?: string;
+}
+export interface CreateCustomFieldOptions {
+    projectId: string;
+    issueTypeId: string;
+    name: string;
+    dataType: string;
+    singleSelectOptions?: string[];
+}
+export interface CustomField {
+    id: string;
+    name: string;
+    dataType: string;
+    options?: {
+        id: string;
+        name: string;
+    }[];
 }
 //# sourceMappingURL=types.d.ts.map

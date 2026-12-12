@@ -24,6 +24,7 @@ exports.buildDeployIssueOps = buildDeployIssueOps;
 exports.buildDeployPushOps = buildDeployPushOps;
 exports.buildCommitOps = buildCommitOps;
 exports.buildBoardStatusOps = buildBoardStatusOps;
+exports.buildBoardBeginOps = buildBoardBeginOps;
 exports.renderReport = renderReport;
 exports.formatSummaryLine = formatSummaryLine;
 const node_fs_1 = __importDefault(require("node:fs"));
@@ -482,6 +483,26 @@ function buildBoardStatusOps(runDir, updates) {
         title: update.title,
         status: update.status,
     }));
+}
+/**
+ * Start a tracked piece of work: ensure the draft issue exists (e.g. the
+ * "Audio Direction:" / "Visual Direction:" drafts, which are otherwise only
+ * created at checkpoint A) and set its Status to "In Progress" in ONE queue.
+ * The same exact title must be used with `buildBoardStatusOps(..., 'Done')`
+ * when the work finishes.
+ */
+function buildBoardBeginOps(runDir, title, body) {
+    const ctx = deriveRun(runDir);
+    return [
+        {
+            op: 'draft.ensure',
+            project: ctx.board,
+            title,
+            titlePrefix: title,
+            body: body ?? `Work started (run ${ctx.runId}).\n`,
+        },
+        { op: 'issue.status', project: ctx.board, title, status: 'In Progress' },
+    ];
 }
 // ---------------------------------------------------------------------------
 // Reporting
