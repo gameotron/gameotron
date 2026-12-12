@@ -11,7 +11,8 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 ## Input
 - index.html (current implementation)
 - buglist_HHmmss.txt (most recent)
-- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by the publishing checkpoint
+- `test_failures.json` (optional, written by checkpoint C / `ghx tests failures`) — one entry per FAILED test with the exact Bug issue title (`issueTitle`), steps, expected and observed result
+- GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by the publishing checkpoint (review bugs + one `Bug`-typed issue per FAILED test)
 
 ## Context & batching rules (efficiency measures 1-5 — see gameotron.md)
 - **Invocations are batched:** the orchestrator hands you at most **10 bugs
@@ -45,26 +46,28 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 - GitHub issue status tracking (In Progress / Done)
 
 ## Process
-1. Parse all bugs from buglist
-2. Prioritize by severity (CRITICAL > HIGH > MEDIUM > LOW)
+1. Parse all bugs from the buglist and, if present, `test_failures.json` (each entry is already a `Bug`-typed GitHub issue titled `Bug: Test <n>: <steps>`); dedupe by issue title
+2. Prioritize by severity (CRITICAL > HIGH > MEDIUM > LOW); failed tests rank like HIGH
 3. **Work through bugs ONE ISSUE AT A TIME — status changes are strictly per-issue, tied to actual work on that issue. NEVER batch-set all issues to `In Progress` upfront** (no pre-setting statuses for issues not yet started; they stay `Todo` until their turn):
    a. When work on bug N actually begins: set the matching GitHub issue Status to `In Progress` immediately before the first edit for that bug:
       ```
       node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<exact issue title>=In Progress"
       ```
-      `<exact issue title>` is the buglist's first line, e.g. `[HIGH] Music silent: ...` (max 200 chars, whitespace collapsed) — identical to the title checkpoint C created.
+      `<exact issue title>` is the buglist's first line, e.g. `[HIGH] Music silent: ...` (max 200 chars, whitespace collapsed) — identical to the title checkpoint C created — or the `issueTitle` from `test_failures.json` (`Bug: Test <n>: ...`).
    b. If the command reports `board item not found` (e.g. checkpoint C failed), skip the status update, fix anyway, log a warning
 4. Fix that bug with minimal, targeted changes
   a. Locate the exact code in index.html using the file:line reference
   b. Apply the minimal fix that resolves the issue
   c. Do NOT introduce new bugs or break working functionality
   d. Preserve existing code style and conventions
-5. **When that bug's fix is complete: set its GitHub issue Status to `Done`, then move to the next issue (return to step 3)**
+5. **When that bug's fix is complete, commit index.html and then set its GitHub issue Status to `Done`** — both in the same response, commit first so `Done` only appears after the fix is in the repo:
    ```
+   node .opencode/lib/github-api/ghx.mjs commit index.html --run <runDir> --message "Fix <exact issue title> (run <RUN_ID>)"
    node .opencode/lib/github-api/ghx.mjs board status --run <runDir> --set "<exact issue title>=Done"
    ```
    a. Unfixed bugs keep their current status (do NOT set Done) — note them under "Unfixed bugs"
    b. Never set `Done` for an issue whose fix was not completed in this run
+   c. Commit failures are non-blocking (warn + continue, the fix stays local); note the failure in the report. Never commit files other than the touched `index.html`.
 6. Document fixes by appending to the existing buglist (never rewrite it)
 
 ## GitHub Status Workflow (REQUIRED — per issue, interleaved with actual work)
@@ -99,7 +102,7 @@ For EACH issue individually, in this order:
 Fixed index.html with all CRITICAL/HIGH/MEDIUM bugs resolved.
 Append to buglist:
 FIXED BUGS:
-- [SEVERITY] Description - RESOLVED via <brief_explanation> (GitHub issue: In Progress → Done)
+- [SEVERITY] Description - RESOLVED via <brief_explanation> (GitHub issue: In Progress → Done, index.html committed)
 Unfixed bugs:
 - [UNFIXED] [SEVERITY] Description | Reason (GitHub issue status unchanged)
 Final report to the orchestrator: max 10 lines — fixed/unfixed counts + file
@@ -110,4 +113,6 @@ the report.
 - Never call the GitHub API directly — `ghx board status` is the only interface
 - Match the status title exactly (buglist first line, max 200 chars, whitespace
   collapsed) — it is the same title checkpoint C created
+- Commit each finished fix immediately (`ghx commit index.html --message "Fix
+  <exact issue title>"`) before its `Done` — never batch commits at the end
 - Status updates are non-blocking: on failure log a warning and continue

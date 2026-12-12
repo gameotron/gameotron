@@ -66,7 +66,7 @@ Checkpoint E (after juice):   juiced index.html
 | `review_cases.txt` | `review_cases.txt` | one **Test issue per line** — created by `review_agent` via `ghx tests issues` (push only here) |
 | `buglist_*.txt` | same filename | **real issues** in the run's repo + added to the board |
 | `runtime_errors_*.txt` | same filename | none (push only) |
-| `test_report_*.txt` | same filename | none (push only) |
+| `test_report_*.txt` | same filename | one **`Bug`-typed issue per FAILED test** (title `Bug: Test <n>: <steps>`, label `bug`) + `test_failures.json` |
 
 ## Process
 1. Determine the due checkpoint from the orchestrator's phase.
@@ -89,7 +89,11 @@ Checkpoint E (after juice):   juiced index.html
    - for C: parses every `[CRITICAL|HIGH|MEDIUM|LOW]` entry from all
      `buglist_*.txt` files (everything after `FIXED BUGS:` is ignored), ensures
      the severity labels, creates one real issue per bug (idempotent by exact
-     title) and adds it to the board (guarded against duplicates).
+     title) and adds it to the board (guarded against duplicates). It also
+     parses the `FAIL` lines of the latest `test_report_*.txt`,
+     creates one `Bug`-typed issue per failed test (title
+     `Bug: Test <n>: <steps>`, label `bug`, board status stays `Todo`) and
+     writes `test_failures.json` for `bugfix_agent`.
 3. Read the command output (3–6 lines): `ops=… ok=… failed=…`, summary path,
    up to five failures. Full details:
    - `artifacts_publish_report.txt` (human report)
@@ -103,6 +107,7 @@ Checkpoint E (after juice):   juiced index.html
 ## Output
 - `artifacts_publish_report.txt` (written by ghx)
 - `publish_summary_checkpoint-<X>.json` (written by ghx)
+- `test_failures.json` (checkpoint C only — failed tests for `bugfix_agent`)
 - Log line in `YYYYMMDD_HHMMSS.log`
 
 ## Failure policy (additive, never blocking)
@@ -129,6 +134,9 @@ Checkpoint E (after juice):   juiced index.html
   through the issue API, never by archiving board items
 - Buglists from different review cycles have distinct `HHmmss` suffixes; the
   publisher processes ALL of them and dedupes by exact issue title
+- Failed-test Bug issues are deduped by their exact `Bug: Test <n>: …` title,
+  so checkpoint C can be re-run safely; they are tracked `In Progress` → `Done`
+  by `bugfix_agent` (commit per fix, status per issue)
 - A `Konzept NN:` draft reused by the publisher is matched by title prefix, so
   a changed hook line never duplicates the board
 - Read-only w.r.t. the pipeline: input files are consumed, never modified

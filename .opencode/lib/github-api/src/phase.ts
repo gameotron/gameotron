@@ -375,13 +375,14 @@ export function buildCheckpointOps(runDir: string, checkpoint: Checkpoint): Publ
     checkpoint === 'A'
       ? DESIGN_DRAFTS.filter((draft) => files.includes(draft.file))
       : [];
+  const failures = checkpoint === 'C' ? parseFailedTests(runDir) : [];
 
-  if (files.length === 0 && bugs.length === 0) {
+  if (files.length === 0 && bugs.length === 0 && failures.length === 0) {
     return [];
   }
 
   const ops: PublishOp[] = [{ op: 'repo.ensure', repo: ctx.repo }];
-  if (drafts.length > 0 || bugs.length > 0) {
+  if (drafts.length > 0 || bugs.length > 0 || failures.length > 0) {
     ops.push({ op: 'project.ensure', title: ctx.board });
   }
 
@@ -424,6 +425,18 @@ export function buildCheckpointOps(runDir: string, checkpoint: Checkpoint): Publ
       labels: [bug.severity],
       labelColors,
       addToProject: ctx.board,
+    });
+  }
+
+  for (const failure of failures) {
+    ops.push(testFailureOp(ctx, failure));
+    // A re-failing test may reuse a Bug issue that is already Done from an
+    // earlier cycle — put it back to Todo until bugfix_agent starts on it.
+    ops.push({
+      op: 'issue.status',
+      project: ctx.board,
+      title: failure.issueTitle,
+      status: 'Todo',
     });
   }
 
@@ -544,12 +557,12 @@ export function buildDeployPushOps(runDir: string): PublishOp[] {
   return ops;
 }
 
-export function buildCommitOps(runDir: string, files: string[]): PublishOp[] {
+export function buildCommitOps(runDir: string, files: string[], message?: string): PublishOp[] {
   const ctx = deriveRun(runDir);
   const ops: PublishOp[] = [{ op: 'repo.ensure', repo: ctx.repo }];
   for (const file of files) {
     if (!fs.existsSync(path.join(runDir, file))) continue;
-    ops.push(commitOp(runDir, ctx.repo, file, `Update ${file} (run ${ctx.runId})`));
+    ops.push(commitOp(runDir, ctx.repo, file, message || `Update ${file} (run ${ctx.runId})`));
   }
   return ops;
 }
@@ -782,6 +795,126 @@ export function buildTestStatusOps(runDir: string, key: string, status: string):
       altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${found.title}`],
     },
   ];
+}
+
+// ---------------------------------------------------------------------------
+// Failed tests (one Bug issue per FAIL line of the latest test report)
+// ---------------------------------------------------------------------------
+
+export interface FailedTest {
+  /** Stable testcase number from `testcases.txt`. */
+  key: string;
+  /** Exact GitHub issue title: `Bug: Test <n>: <steps>`. */
+  issueTitle: string;
+  steps: string;
+  expected: string;
+  observed: string;
+  reportFile: string;
+  /** Raw report line (evidence). */
+  line: string;
+}
+
+function latestReportFile(runDir: string): string | null {
+  const files = fs
+    .readdirSync(runDir)
+    .filter((file) => file.startsWith('test_report_') && file.endsWith('.txt'))
+    .sort();
+  return files.length > 0 ? files[files.length - 1] : null;
+}
+
+function extractExpected(planLine: string): string {
+  const segments = planLine
+    .split('|')
+    .map((part) => part.trim())
+    .filter((part) => /^EXPECT:/i.test(part))
+    .map((part) => part.replace(/^EXPECT:\s*/i, '').trim());
+  return segments.join(' | ');
+}
+
+/**
+ * Parse FAIL lines from the latest `test_report_*.txt`:
+ * `<n>. <steps> — FAIL — <observed result>`.
+ * One entry per failed testcase, deduplicated by stable testcase number.
+ */
+export function parseFailedTests(runDir: string): FailedTest[] {
+  const reportFile = latestReportFile(runDir);
+  if (!reportFile) return [];
+
+  const plan = new Map(parseTestcaseRefs(runDir).map((testcase) => [testcase.key, testcase]));
+  const seen = new Set<string>();
+  const failures: FailedTest[] = [];
+
+  const lines = fs.readFileSync(path.join(runDir, reportFile), 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const match = raw.match(/^\s*(\d+)\.\s+(.+?)\s+[—–-]\s+FAIL(?:ED)?\b\s*(?:[—–-]\s*)?(.*)$/i);
+    if (!match) continue;
+    const key = match[1];
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const steps = match[2].trim();
+    const observed = match[3].trim();
+    const planCase = plan.get(key);
+    failures.push({
+      key,
+      issueTitle: truncateTitle(`Bug: Test ${key}: ${steps}`),
+      steps,
+      expected: planCase ? extractExpected(planCase.body) : '',
+      observed,
+      reportFile,
+      line: raw.trim(),
+    });
+  }
+  return failures;
+}
+
+function testFailureOp(ctx: RunContext, failure: FailedTest): PublishOp {
+  const bodyLines = [
+    `Failed test in ${failure.reportFile}:`,
+    '',
+    failure.steps,
+  ];
+  if (failure.expected) bodyLines.push(`EXPECT: ${failure.expected}`);
+  if (failure.observed) bodyLines.push(`Observed: ${failure.observed}`);
+  bodyLines.push(
+    '',
+    '---',
+    `Quelle: puppeteer_agent · Run: ${ctx.runId} · Testcase: ${failure.key}`
+  );
+  return {
+    op: 'issue.ensure',
+    repo: ctx.repo,
+    title: failure.issueTitle,
+    body: `${bodyLines.join('\n')}\n`,
+    labels: ['bug'],
+    labelColors: { bug: 'd73a4a' },
+    addToProject: ctx.board,
+    issueType: 'Bug',
+  };
+}
+
+/**
+ * One real issue of type "Bug" per FAILED testcase (idempotent by title
+ * `Bug: Test <n>: <steps>`). Created at checkpoint C, before bugfixing.
+ */
+export function buildTestFailureOps(runDir: string): PublishOp[] {
+  const ctx = deriveRun(runDir);
+  const failures = parseFailedTests(runDir);
+  if (failures.length === 0) return [];
+  return [
+    { op: 'repo.ensure', repo: ctx.repo },
+    { op: 'project.ensure', title: ctx.board },
+    ...failures.map((failure) => testFailureOp(ctx, failure)),
+  ];
+}
+
+/** JSON payload written to `test_failures.json` (consumed by bugfix_agent). */
+export function testFailuresReport(runDir: string): {
+  runId: string;
+  report: string | null;
+  failures: FailedTest[];
+} {
+  const ctx = deriveRun(runDir);
+  return { runId: ctx.runId, report: latestReportFile(runDir), failures: parseFailedTests(runDir) };
 }
 
 // ---------------------------------------------------------------------------

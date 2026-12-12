@@ -18,6 +18,7 @@
 //   node .opencode/lib/github-api/ghx.mjs board begin --run <runDir> --title "<exact issue title>"
 //   node .opencode/lib/github-api/ghx.mjs board finish --run <runDir> --title "<exact issue title>"
 //   node .opencode/lib/github-api/ghx.mjs tests issues --run <runDir>
+//   node .opencode/lib/github-api/ghx.mjs tests failures --run <runDir>
 //   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --id <n|review:id> --status "<Status>"
 //   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --set "<id>=<Status>" [--set ...]
 //   node .opencode/lib/github-api/ghx.mjs tests status --run <runDir> --all --status "<Status>"
@@ -67,6 +68,7 @@ function parseArgs(argv) {
     else if (arg === '--id') flags.id = argv[++i];
     else if (arg === '--status') flags.status = argv[++i];
     else if (arg === '--all') flags.all = true;
+    else if (arg === '--message') flags.message = argv[++i];
     else if (arg === '--action') flags.action = argv[++i];
     else if (arg === '--state') flags.state = argv[++i];
     else if (arg === '--session') flags.session = argv[++i];
@@ -226,7 +228,7 @@ async function main() {
   const phase = await loadPhase();
 
   if (!command || command === 'help' || command === '--help') {
-    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> | board status | board begin | board finish | tests issues | tests status | costs | run --queue <file>');
+    console.log('ghx commands: preflight | publish concepts | publish checkpoint <A-E> | juice plan | deploy issues | deploy push | commit <file...> [--message "..."] | board status | board begin | board finish | tests issues | tests failures | tests status | costs | run --queue <file>');
     return 0;
   }
 
@@ -299,6 +301,20 @@ async function main() {
       fail('publish checkpoint needs A, B, C, D or E');
     }
     const ops = phase.buildCheckpointOps(runDir, checkpoint);
+    if (checkpoint === 'C') {
+      const report = phase.testFailuresReport(runDir);
+      if (!flags.dryRun) {
+        fs.writeFileSync(
+          path.join(runDir, 'test_failures.json'),
+          JSON.stringify(report, null, 2),
+          'utf8'
+        );
+      }
+      console.log(
+        `[ghx] checkpoint C: ${report.failures.length} failed testcase(s)` +
+          (report.failures.length > 0 ? ` in ${report.report}` : '')
+      );
+    }
     if (ops.length === 0) {
       console.log(`[ghx] checkpoint ${checkpoint}: no files to publish (nothing to do)`);
       return 0;
@@ -358,7 +374,7 @@ async function main() {
   if (command === 'commit') {
     const files = positional.slice(1);
     if (files.length === 0) fail('commit needs at least one file path (relative to the run folder)');
-    const ops = phase.buildCommitOps(runDir, files);
+    const ops = phase.buildCommitOps(runDir, files, flags.message);
     return execute({
       label: 'commit',
       runDir,
@@ -423,6 +439,24 @@ async function main() {
       project: ctx.board,
       runId: ctx.runId,
     });
+  }
+
+  if (command === 'tests' && sub === 'failures') {
+    const report = phase.testFailuresReport(runDir);
+    const file = path.join(runDir, 'test_failures.json');
+    const wrote = !flags.dryRun;
+    if (wrote) fs.writeFileSync(file, JSON.stringify(report, null, 2), 'utf8');
+    if (report.failures.length === 0) {
+      console.log(`[ghx] test failures: none${report.report ? ` (${report.report})` : ''}`);
+      if (wrote) console.log(`[ghx] wrote ${file}`);
+      return 0;
+    }
+    console.log(`[ghx] test failures: ${report.failures.length} in ${report.report}`);
+    for (const failure of report.failures) {
+      console.log(`  ${failure.issueTitle}${failure.observed ? ` | ${failure.observed}` : ''}`);
+    }
+    if (wrote) console.log(`[ghx] wrote ${file}`);
+    return 0;
   }
 
   if (command === 'tests' && sub === 'status') {

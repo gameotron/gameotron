@@ -16,15 +16,16 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 |---|---|
 | `preflight --run <dir>` | Phase 0 gate. Checks `GITHUB_PAT`/`GITHUB_OWNER` + REST/GraphQL reachability, writes `github_setup_report.txt`, exit 1 on failure. |
 | `publish concepts --run <dir>` | Phase 2 publish: repo, board, six score fields, 20 concept drafts, score values, three input commits, selected-concept draft, archive losers, convert winner. |
-| `publish checkpoint A\|B\|C\|D\|E --run <dir>` | Artifact checkpoints. A: design files + three drafts. B/D/E: `index.html` (+ buglists at D). C: review/test files + one real issue per parsed bug. |
+| `publish checkpoint A\|B\|C\|D\|E --run <dir>` | Artifact checkpoints. A: design files + three drafts. B/D/E: `index.html` (+ buglists at D). C: review/test files + one real issue per parsed bug + one `Bug`-typed issue per FAILED test. |
 | `juice plan --run <dir>` | Juice issues from `juice_gaps.json` + commit of `juice_gaps.txt`. |
 | `deploy issues --run <dir>` | The seven `[DEPLOY]` action issues. |
 | `deploy push --run <dir>` | README sync from `description.txt` + commits of `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`. |
-| `commit <file...> --run <dir>` | Commit arbitrary run-folder files (e.g. `juice_report.txt`). |
+| `commit <file...> --run <dir> [--message "<msg>"]` | Commit arbitrary run-folder files (e.g. `index.html` after a single bugfix, `juice_report.txt`). |
 | `board status --run <dir> --set "<title>=<Status>"` | One board status transition; `--set` is repeatable. |
 | `board begin --run <dir> --title "<title>"` | Ensure a draft issue exists, then set its Status to `In Progress` (start of a tracked task). |
 | `board finish --run <dir> --title "<title>"` | Set the same issue's Status to `Done` (end of a tracked task). |
 | `tests issues --run <dir>` | One real issue per testcase (`testcases.txt` + `review_cases.txt`), issue type `Test`, added to the board. Idempotent by title. |
+| `tests failures --run <dir>` | Parse the `FAIL` lines of the latest `test_report_*.txt` and write `test_failures.json`. |
 | `tests status --run <dir> --id <n> --status "<Status>"` | Board Status of one testcase issue (`n` or `review:<id>`). |
 | `tests status --run <dir> --set "<id>=<Status>" [--set ...]` | Batched per-testcase statuses in one process/queue. |
 | `tests status --run <dir> --all --status "<Status>"` | Every planned testcase issue at once (e.g. `In Progress`). |
@@ -103,6 +104,25 @@ or `admin:org` (organization). With only `repo` + `project` the setup logs a
 warning and degrades: testcase issues use the built-in type `Task`, the title
 prefix `Test - ` and the `test` label. Board status tracking is unchanged, and
 `tests status` resolves both title variants (prefixed and plain).
+
+## Failed tests → `Bug` issues
+
+Checkpoint C (and `tests failures`) parses the `FAIL` lines of the latest
+`test_report_*.txt` (`<n>. <steps> — FAIL — <observed>`):
+
+- one real issue per failed testcase, type `Bug`, label `bug`
+- title `Bug: Test <n>: <steps>` (idempotent by title), added to the run board
+- body carries the steps, `EXPECT:` from `testcases.txt`, the observed result
+  and the source footer
+- `test_failures.json` (`{ runId, report, failures[] }`) is written for
+  `bugfix_agent`; each entry has `key`, `issueTitle`, `steps`, `expected`,
+  `observed`, `reportFile`, `line`
+
+The testcase issue itself follows the verdict mapping (`FAIL → Todo`), so the
+failed case stays visible for the re-test while its `Bug` issue tracks the fix.
+`bugfix_agent` sets that issue `In Progress` when work starts, commits the fixed
+`index.html` (`ghx commit index.html --message "Fix <issue title>"`) and sets it
+`Done` immediately afterwards — one bug at a time, never batch-set.
 
 ## Files written
 

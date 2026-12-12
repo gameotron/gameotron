@@ -8,6 +8,9 @@ import path from 'node:path';
 
 import {
   allTestcaseRefs,
+  buildCheckpointOps,
+  buildCommitOps,
+  buildTestFailureOps,
   buildTestIssueOps,
   buildTestStatusAllOps,
   buildTestStatusBatchOps,
@@ -16,6 +19,7 @@ import {
   parseBuglist,
   parseConcepts,
   parseExpertScores,
+  parseFailedTests,
   parseJuiceGaps,
   parseReviewCaseRefs,
   parseScoringTable,
@@ -23,6 +27,7 @@ import {
   parseWinner,
   README_START,
   README_END,
+  testFailuresReport,
 } from '../dist/phase.js';
 
 test('mergeReadmeContent creates a block for a missing README', () => {
@@ -135,6 +140,18 @@ function makeRunDir(t) {
     ].join('\n'),
     'utf8'
   );
+  fs.writeFileSync(
+    path.join(runDir, 'test_report_20260101_130000.txt'),
+    [
+      'VIEWPORTS: desktop (tablet, mobile not requested)',
+      '1. Page loads without crash — PASS — canvas present',
+      '2. Title screen renders Start + How to Play — FAIL — Start button missing at 800x600',
+      '3. Navigate Title -> Pause -> Resume — BLOCKED — pause menu not found',
+      'executed 3/3 tests (1 PASS, 1 FAIL, 1 BLOCKED)',
+    ].join('\n'),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(runDir, 'index.html'), '<html></html>\n', 'utf8');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return runDir;
 }
@@ -234,4 +251,53 @@ test('buildTestStatusBatchOps and buildTestStatusAllOps batch one op per case', 
   const all = buildTestStatusAllOps(runDir, 'In Progress');
   assert.equal(all.length, 3);
   assert.ok(all.every((op) => op.status === 'In Progress'));
+});
+
+test('parseFailedTests reads only FAIL lines of the latest report', (t) => {
+  const runDir = makeRunDir(t);
+  const failures = parseFailedTests(runDir);
+
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].key, '2');
+  assert.equal(failures[0].issueTitle, 'Bug: Test 2: Title screen renders Start + How to Play');
+  assert.equal(failures[0].expected, 'both hit targets visible');
+  assert.equal(failures[0].observed, 'Start button missing at 800x600');
+  assert.equal(failures[0].reportFile, 'test_report_20260101_130000.txt');
+
+  assert.equal(testFailuresReport(runDir).failures.length, 1);
+});
+
+test('buildTestFailureOps creates one Bug-typed issue per failed test', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildTestFailureOps(runDir);
+
+  assert.equal(ops[0].op, 'repo.ensure');
+  assert.equal(ops[1].op, 'project.ensure');
+  const issues = ops.filter((op) => op.op === 'issue.ensure');
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].title, 'Bug: Test 2: Title screen renders Start + How to Play');
+  assert.equal(issues[0].issueType, 'Bug');
+  assert.deepEqual(issues[0].labels, ['bug']);
+  assert.equal(issues[0].addToProject, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
+  assert.match(issues[0].body, /EXPECT: both hit targets visible/);
+  assert.match(issues[0].body, /Observed: Start button missing at 800x600/);
+});
+
+test('checkpoint C includes the failed-test Bug issues', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildCheckpointOps(runDir, 'C');
+  const issues = ops.filter((op) => op.op === 'issue.ensure');
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].issueType, 'Bug');
+  const reset = ops.find((op) => op.op === 'issue.status');
+  assert.equal(reset.title, issues[0].title);
+  assert.equal(reset.status, 'Todo');
+});
+
+test('buildCommitOps uses a custom message for per-fix commits', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildCommitOps(runDir, ['index.html'], 'Fix [HIGH] Music silent');
+  const commit = ops.find((op) => op.op === 'file.commit');
+  assert.equal(commit.message, 'Fix [HIGH] Music silent');
+  assert.equal(commit.path, 'index.html');
 });

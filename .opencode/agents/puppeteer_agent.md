@@ -123,7 +123,9 @@ change a test result or stop the run.
    `... tests status --run <runDir> --set "12=Done" --set "13=Todo" ...`
    Mapping: `PASS → Done`, `FAIL → Todo`, `BLOCKED → Todo`, `SKIPPED → Done`.
    `Todo` keeps failed/blocked cases visibly on the board as work to redo; the
-   verdict itself stays in `test_report_HHmmss.txt`.
+   verdict itself stays in `test_report_HHmmss.txt`. Checkpoint C turns every
+   `FAIL` line into one `Bug`-typed issue (`Bug: Test <n>: <steps>`, label
+   `bug`) that `bugfix_agent` fixes and closes via its status.
 
 Stable testcase numbers are the IDs. The board uses its normal statuses
 (`Todo`, `In Progress`, `Done`); unknown IDs are skipped with a warning, so one

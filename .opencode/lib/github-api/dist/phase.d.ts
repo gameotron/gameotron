@@ -50,7 +50,7 @@ export declare function buildJuicePlanOps(runDir: string): PublishOp[];
 export declare const DEPLOY_ACTIONS: Array<[string, string]>;
 export declare function buildDeployIssueOps(runDir: string): PublishOp[];
 export declare function buildDeployPushOps(runDir: string): PublishOp[];
-export declare function buildCommitOps(runDir: string, files: string[]): PublishOp[];
+export declare function buildCommitOps(runDir: string, files: string[], message?: string): PublishOp[];
 export interface StatusUpdate {
     title: string;
     status: string;
@@ -114,6 +114,35 @@ export declare function buildTestStatusAllOps(runDir: string, status: string): P
  * (`12` for testcases.txt, `review:<id>` for review_cases.txt).
  */
 export declare function buildTestStatusOps(runDir: string, key: string, status: string): PublishOp[];
+export interface FailedTest {
+    /** Stable testcase number from `testcases.txt`. */
+    key: string;
+    /** Exact GitHub issue title: `Bug: Test <n>: <steps>`. */
+    issueTitle: string;
+    steps: string;
+    expected: string;
+    observed: string;
+    reportFile: string;
+    /** Raw report line (evidence). */
+    line: string;
+}
+/**
+ * Parse FAIL lines from the latest `test_report_*.txt`:
+ * `<n>. <steps> — FAIL — <observed result>`.
+ * One entry per failed testcase, deduplicated by stable testcase number.
+ */
+export declare function parseFailedTests(runDir: string): FailedTest[];
+/**
+ * One real issue of type "Bug" per FAILED testcase (idempotent by title
+ * `Bug: Test <n>: <steps>`). Created at checkpoint C, before bugfixing.
+ */
+export declare function buildTestFailureOps(runDir: string): PublishOp[];
+/** JSON payload written to `test_failures.json` (consumed by bugfix_agent). */
+export declare function testFailuresReport(runDir: string): {
+    runId: string;
+    report: string | null;
+    failures: FailedTest[];
+};
 export declare function renderReport(title: string, ctx: RunContext, summary: PublishSummary): string;
 export declare function formatSummaryLine(summary: PublishSummary, summaryPath?: string): string;
 export {};
