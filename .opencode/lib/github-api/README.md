@@ -16,7 +16,7 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 |---|---|
 | `preflight --run <dir>` | Phase 0 gate. Checks `GITHUB_PAT`/`GITHUB_OWNER` + REST/GraphQL reachability, writes `github_setup_report.txt`, exit 1 on failure. |
 | `publish concepts --run <dir>` | Phase 2 publish: repo, board, six score fields, 20 concept drafts, score values, three input commits, selected-concept draft, archive losers, convert winner. |
-| `publish checkpoint A\|B\|C\|D\|E --run <dir>` | Artifact checkpoints. A: design files + three drafts. B/D/E: `index.html` (+ buglists at D). C: review/test files + one real issue per parsed bug + one `Bug`-typed issue per FAILED test. |
+| `publish checkpoint A\|B\|C\|D\|E --run <dir>` | Artifact checkpoints. A: design files + three drafts. B/D/E: `index.html` (+ buglists at D). C: review/test files + failure screenshots + one real issue per parsed bug + one `Bug`-typed issue per FAILED test. |
 | `juice plan --run <dir>` | Juice issues from `juice_gaps.json` + commit of `juice_gaps.txt`. |
 | `deploy issues --run <dir>` | The seven `[DEPLOY]` action issues. |
 | `deploy push --run <dir>` | README sync from `description.txt` + commits of `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`. |
@@ -112,11 +112,17 @@ Checkpoint C (and `tests failures`) parses the `FAIL` lines of the latest
 
 - one real issue per failed testcase, type `Bug`, label `bug`
 - title `Bug: Test <n>: <steps>` (idempotent by title), added to the run board
-- body carries the steps, `EXPECT:` from `testcases.txt`, the observed result
-  and the source footer
+- body carries the steps, `EXPECT:` from `testcases.txt`, the observed result,
+  the failure screenshot (`Screenshot: screenshot_<HHmmss>_<n>.png` when the
+  harness wrote one) and the source footer
 - `test_failures.json` (`{ runId, report, failures[] }`) is written for
   `bugfix_agent`; each entry has `key`, `issueTitle`, `steps`, `expected`,
-  `observed`, `reportFile`, `line`
+  `observed`, `reportFile`, `screenshot` (or `null`), `line`
+
+Failure screenshots: the harness captures `screenshot_<HHmmss>_<n>.png` for
+every `FAIL` case (timestamp = report timestamp, `<n>` = stable testcase ID).
+Checkpoint C commits them (`screenshot_*` file prefix), so the evidence lives
+in the repo next to the report it belongs to.
 
 The testcase issue itself follows the verdict mapping (`FAIL → Todo`), so the
 failed case stays visible for the re-test while its `Bug` issue tracks the fix.

@@ -302,7 +302,7 @@ const CHECKPOINT_FILES = {
     B: { exact: ['index.html'], prefixes: [] },
     C: {
         exact: ['testcases.txt'],
-        prefixes: ['buglist_', 'runtime_errors_', 'test_report_'],
+        prefixes: ['buglist_', 'runtime_errors_', 'test_report_', 'screenshot_'],
     },
     D: { exact: ['index.html'], prefixes: ['buglist_'] },
     E: { exact: ['index.html'], prefixes: [] },
@@ -701,6 +701,20 @@ function latestReportFile(runDir) {
         .sort();
     return files.length > 0 ? files[files.length - 1] : null;
 }
+/**
+ * The harness captures `screenshot_<HHmmss>_<n>.png` next to the report
+ * (`test_report_<HHmmss>.txt`), so the failing case's screenshot resolves
+ * deterministically from the report file + stable testcase number.
+ */
+function screenshotFor(runDir, reportFile, key) {
+    const suffix = reportFile.replace(/^test_report_/, '').replace(/\.txt$/, '');
+    for (const ext of ['.png', '.jpg', '.jpeg']) {
+        const name = `screenshot_${suffix}_${key}${ext}`;
+        if (node_fs_1.default.existsSync(node_path_1.default.join(runDir, name)))
+            return name;
+    }
+    return null;
+}
 function extractExpected(planLine) {
     const segments = planLine
         .split('|')
@@ -740,6 +754,7 @@ function parseFailedTests(runDir) {
             expected: planCase ? extractExpected(planCase.body) : '',
             observed,
             reportFile,
+            screenshot: screenshotFor(runDir, reportFile, key),
             line: raw.trim(),
         });
     }
@@ -755,6 +770,8 @@ function testFailureOp(ctx, failure) {
         bodyLines.push(`EXPECT: ${failure.expected}`);
     if (failure.observed)
         bodyLines.push(`Observed: ${failure.observed}`);
+    if (failure.screenshot)
+        bodyLines.push(`Screenshot: ${failure.screenshot}`);
     bodyLines.push('', '---', `Quelle: puppeteer_agent · Run: ${ctx.runId} · Testcase: ${failure.key}`);
     return {
         op: 'issue.ensure',

@@ -139,11 +139,13 @@ Phase 5: Implementation
   files AND open the issues (bugfix needs them for board tracking):
   `ghx publish checkpoint C --run <runDir>` after `review_agent` +
   `puppeteer_agent` (both SUB, run in parallel). It commits testcases.txt /
-  buglist_*.txt / runtime_errors_*.txt / test_report_*.txt, opens ONE real
-  severity-labeled issue per bug parsed deterministically from the buglists,
-  AND opens one `Bug`-typed issue per `FAIL` line of the latest
-  `test_report_*.txt` (title `Bug: Test <n>: <steps>`, label `bug`, added to
-  the board). `test_failures.json` is written for `bugfix_agent`.
+  buglist_*.txt / runtime_errors_*.txt / test_report_*.txt /
+  screenshot_*.png (failure screenshots captured by the harness for every
+  FAIL case), opens ONE real severity-labeled issue per bug parsed
+  deterministically from the buglists, AND opens one `Bug`-typed issue per
+  `FAIL` line of the latest `test_report_*.txt` (title `Bug: Test <n>: <steps>`,
+  label `bug`, added to the board, body links the screenshot evidence).
+  `test_failures.json` is written for `bugfix_agent`.
 - Testcase tracking: right after generating `testcases.txt` / `review_cases.txt`
   the test agents run `ghx tests issues` (one real issue per testcase, issue
   type `Test`, idempotent by title; without PAT scope for native issue types:
@@ -327,7 +329,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | theme (inline) | `theme.txt` | — |
 | ideation (inline) | `concepts.txt` | `theme.txt` |
 | projects (inline) | `projects_publish_report.txt` + `publish_summary_concepts.json` | `concepts.txt` + `concepts_with_review.txt` + `selected_concept.txt` |
-| artifacts (inline checkpoints) | `artifacts_publish_report.txt` + `publish_summary_checkpoint-*.json` + `test_failures.json` (checkpoint C) | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `testcases.txt` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` (whichever exist in the run folder) |
+| artifacts (inline checkpoints) | `artifacts_publish_report.txt` + `publish_summary_checkpoint-*.json` + `test_failures.json` (checkpoint C) | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` + `index.html` + `testcases.txt` + `buglist_*.txt` + `runtime_errors_*.txt` + `test_report_*.txt` + `screenshot_*.png` (whichever exist in the run folder) |
 | browsergame_expert (inline) | `concepts_with_review.txt` | `concepts.txt` |
 | evaluation (inline) | `selected_concept.txt` | `concepts.txt` + `concepts_with_review.txt` |
 | gdd (inline) | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
@@ -335,7 +337,7 @@ summary) between steps, never file contents (context-hygiene rule):
 | visual (inline) | `visual_direction.txt` | `gdd.md` |
 | code_agent (sub) | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
 | review_agent (sub) | `buglist_HHmmss.txt`, `_review_probe.cjs` (one reusable probe frame), `review_cases.txt`, `review_probe_summary.json` | `index.html` |
-| puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
+| puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` + `screenshot_<HHmmss>_<n>.png` (one per FAIL) | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` (committed per fix) + appended buglist | `index.html` + `buglist_HHmmss.txt` + `test_failures.json` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_gaps.json` + `juice_report.txt` + `publish_summary_juice-plan.json` | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
 | deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`, `README.md` (synced) + `publish_summary_deploy-*.json` | `index.html` |

@@ -44,6 +44,7 @@ Checkpoint E (after juice):   juiced index.html
   - `visual_direction.txt` (visual_agent)
   - `index.html` (code_agent / bugfix_agent / juice_agent)
   - `buglist_*.txt`, `runtime_errors_*.txt`, `test_report_*.txt` (review/puppeteer)
+  - `screenshot_*.png` (harness failure screenshots, one per FAIL case)
   - `testcases.txt` (test plan from puppeteer_agent, generated once per run)
   - `review_cases.txt` (static probe cases from review_agent, one Test issue per line)
 - env: `GITHUB_PAT` (classic PAT, scopes: `repo`, `project`)
@@ -66,7 +67,8 @@ Checkpoint E (after juice):   juiced index.html
 | `review_cases.txt` | `review_cases.txt` | one **Test issue per line** — created by `review_agent` via `ghx tests issues` (push only here) |
 | `buglist_*.txt` | same filename | **real issues** in the run's repo + added to the board |
 | `runtime_errors_*.txt` | same filename | none (push only) |
-| `test_report_*.txt` | same filename | one **`Bug`-typed issue per FAILED test** (title `Bug: Test <n>: <steps>`, label `bug`) + `test_failures.json` |
+| `test_report_*.txt` | same filename | one **`Bug`-typed issue per FAILED test** (title `Bug: Test <n>: <steps>`, label `bug`, body links the screenshot) + `test_failures.json` |
+| `screenshot_*.png` | same filename | none (evidence commit; referenced as `Screenshot:` in the Bug issue body) |
 
 ## Process
 1. Determine the due checkpoint from the orchestrator's phase.
@@ -92,8 +94,10 @@ Checkpoint E (after juice):   juiced index.html
      title) and adds it to the board (guarded against duplicates). It also
      parses the `FAIL` lines of the latest `test_report_*.txt`,
      creates one `Bug`-typed issue per failed test (title
-     `Bug: Test <n>: <steps>`, label `bug`, board status stays `Todo`) and
-     writes `test_failures.json` for `bugfix_agent`.
+     `Bug: Test <n>: <steps>`, label `bug`, board status stays `Todo`, body
+     references the `screenshot_<HHmmss>_<n>.png` evidence when present) and
+     writes `test_failures.json` for `bugfix_agent`. The screenshots
+     themselves are committed as files (`screenshot_*`).
 3. Read the command output (3–6 lines): `ops=… ok=… failed=…`, summary path,
    up to five failures. Full details:
    - `artifacts_publish_report.txt` (human report)

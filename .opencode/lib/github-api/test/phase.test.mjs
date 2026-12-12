@@ -151,6 +151,8 @@ function makeRunDir(t) {
     ].join('\n'),
     'utf8'
   );
+  // Failure screenshot for failing case 2 (captured by the harness).
+  fs.writeFileSync(path.join(runDir, 'screenshot_20260101_130000_2.png'), 'png', 'utf8');
   fs.writeFileSync(path.join(runDir, 'index.html'), '<html></html>\n', 'utf8');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return runDir;
@@ -263,6 +265,7 @@ test('parseFailedTests reads only FAIL lines of the latest report', (t) => {
   assert.equal(failures[0].expected, 'both hit targets visible');
   assert.equal(failures[0].observed, 'Start button missing at 800x600');
   assert.equal(failures[0].reportFile, 'test_report_20260101_130000.txt');
+  assert.equal(failures[0].screenshot, 'screenshot_20260101_130000_2.png');
 
   assert.equal(testFailuresReport(runDir).failures.length, 1);
 });
@@ -281,6 +284,7 @@ test('buildTestFailureOps creates one Bug-typed issue per failed test', (t) => {
   assert.equal(issues[0].addToProject, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
   assert.match(issues[0].body, /EXPECT: both hit targets visible/);
   assert.match(issues[0].body, /Observed: Start button missing at 800x600/);
+  assert.match(issues[0].body, /Screenshot: screenshot_20260101_130000_2\.png/);
 });
 
 test('checkpoint C includes the failed-test Bug issues', (t) => {
@@ -292,6 +296,8 @@ test('checkpoint C includes the failed-test Bug issues', (t) => {
   const reset = ops.find((op) => op.op === 'issue.status');
   assert.equal(reset.title, issues[0].title);
   assert.equal(reset.status, 'Todo');
+  const shot = ops.find((op) => op.op === 'file.commit' && op.path === 'screenshot_20260101_130000_2.png');
+  assert.ok(shot, 'checkpoint C commits the failure screenshot');
 });
 
 test('buildCommitOps uses a custom message for per-fix commits', (t) => {

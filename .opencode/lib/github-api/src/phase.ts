@@ -344,7 +344,7 @@ const CHECKPOINT_FILES: Record<Checkpoint, { exact: string[]; prefixes: string[]
   B: { exact: ['index.html'], prefixes: [] },
   C: {
     exact: ['testcases.txt'],
-    prefixes: ['buglist_', 'runtime_errors_', 'test_report_'],
+    prefixes: ['buglist_', 'runtime_errors_', 'test_report_', 'screenshot_'],
   },
   D: { exact: ['index.html'], prefixes: ['buglist_'] },
   E: { exact: ['index.html'], prefixes: [] },
@@ -810,6 +810,8 @@ export interface FailedTest {
   expected: string;
   observed: string;
   reportFile: string;
+  /** Failure screenshot captured by the harness, if present (evidence). */
+  screenshot: string | null;
   /** Raw report line (evidence). */
   line: string;
 }
@@ -820,6 +822,20 @@ function latestReportFile(runDir: string): string | null {
     .filter((file) => file.startsWith('test_report_') && file.endsWith('.txt'))
     .sort();
   return files.length > 0 ? files[files.length - 1] : null;
+}
+
+/**
+ * The harness captures `screenshot_<HHmmss>_<n>.png` next to the report
+ * (`test_report_<HHmmss>.txt`), so the failing case's screenshot resolves
+ * deterministically from the report file + stable testcase number.
+ */
+function screenshotFor(runDir: string, reportFile: string, key: string): string | null {
+  const suffix = reportFile.replace(/^test_report_/, '').replace(/\.txt$/, '');
+  for (const ext of ['.png', '.jpg', '.jpeg']) {
+    const name = `screenshot_${suffix}_${key}${ext}`;
+    if (fs.existsSync(path.join(runDir, name))) return name;
+  }
+  return null;
 }
 
 function extractExpected(planLine: string): string {
@@ -861,6 +877,7 @@ export function parseFailedTests(runDir: string): FailedTest[] {
       expected: planCase ? extractExpected(planCase.body) : '',
       observed,
       reportFile,
+      screenshot: screenshotFor(runDir, reportFile, key),
       line: raw.trim(),
     });
   }
@@ -875,6 +892,7 @@ function testFailureOp(ctx: RunContext, failure: FailedTest): PublishOp {
   ];
   if (failure.expected) bodyLines.push(`EXPECT: ${failure.expected}`);
   if (failure.observed) bodyLines.push(`Observed: ${failure.observed}`);
+  if (failure.screenshot) bodyLines.push(`Screenshot: ${failure.screenshot}`);
   bodyLines.push(
     '',
     '---',

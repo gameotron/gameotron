@@ -123,6 +123,8 @@ export interface FailedTest {
     expected: string;
     observed: string;
     reportFile: string;
+    /** Failure screenshot captured by the harness, if present (evidence). */
+    screenshot: string | null;
     /** Raw report line (evidence). */
     line: string;
 }

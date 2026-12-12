@@ -11,7 +11,7 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 ## Input
 - index.html (current implementation)
 - buglist_HHmmss.txt (most recent)
-- `test_failures.json` (optional, written by checkpoint C / `ghx tests failures`) — one entry per FAILED test with the exact Bug issue title (`issueTitle`), steps, expected and observed result
+- `test_failures.json` (optional, written by checkpoint C / `ghx tests failures`) — one entry per FAILED test with the exact Bug issue title (`issueTitle`), steps, expected and observed result, and `screenshot` (failure screenshot file in the run folder, if one was captured) for visual evidence
 - GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by the publishing checkpoint (review bugs + one `Bug`-typed issue per FAILED test)
 
 ## Context & batching rules (efficiency measures 1-5 — see gameotron.md)
