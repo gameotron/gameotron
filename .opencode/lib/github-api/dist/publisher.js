@@ -108,6 +108,21 @@ class PublisherContext {
         else
             this.issueCache.set(repo, [issue]);
     }
+    /** Keep cached issue/board titles in sync after a rename. */
+    retitleIssue(repo, oldTitle, newTitle) {
+        const issues = this.issueCache.get(repo);
+        if (issues) {
+            const found = issues.find((i) => i.title === oldTitle);
+            if (found)
+                found.title = newTitle;
+        }
+        for (const items of this.itemCache.values()) {
+            for (const item of items) {
+                if (item.title === oldTitle)
+                    item.title = newTitle;
+            }
+        }
+    }
     async ensureLabel(repo, name, color, description) {
         const key = `${repo}\u0000${name}`;
         if (this.labelCache.has(key))
@@ -118,7 +133,8 @@ class PublisherContext {
 }
 function findItem(items, opts) {
     if (opts.title) {
-        const exact = items.find((i) => i.title === opts.title);
+        const candidates = [opts.title, ...(opts.altTitles || [])];
+        const exact = items.find((i) => candidates.includes(i.title));
         if (exact)
             return exact;
     }
@@ -279,7 +295,8 @@ async function executeOp(ctx, op, state) {
                 await ctx.ensureLabel(op.repo, name, color, op.labelDescriptions?.[name]);
             }
             const existingIssues = await ctx.issues(op.repo);
-            let issue = existingIssues.find((i) => i.title === op.title);
+            const candidates = [op.title, ...(op.altTitles || [])];
+            let issue = existingIssues.find((i) => candidates.includes(i.title));
             if (issue) {
                 inc(counts, 'issue.reused');
             }
@@ -294,14 +311,48 @@ async function executeOp(ctx, op, state) {
                 ctx.rememberIssue(op.repo, issue);
                 inc(counts, 'issue.created');
             }
-            if (op.issueType && issue.node_id) {
-                const type = await ctx.issueType(op.repo, op.issueType);
-                if (type) {
-                    await (0, projects_js_1.setIssueType)(issue.node_id, type.id);
-                    inc(counts, 'issue.typed');
+            if (op.issueType) {
+                let assigned = false;
+                if (issue.node_id) {
+                    const type = await ctx.issueType(op.repo, op.issueType);
+                    if (type) {
+                        try {
+                            await (0, projects_js_1.setIssueType)(issue.node_id, type.id);
+                            inc(counts, 'issue.typed');
+                            assigned = true;
+                        }
+                        catch (error) {
+                            console.warn(`[GitHub API] WARNING: could not assign issue type "${op.issueType}" ` +
+                                `to "${issue.title}": ${errorMessage(error)}`);
+                            inc(counts, 'issue.type.failed');
+                        }
+                    }
+                    else {
+                        inc(counts, 'issue.type.unavailable');
+                    }
                 }
-                else {
-                    inc(counts, 'issue.type.unavailable');
+                if (!assigned && op.issueTypeFallback) {
+                    if (issue.node_id) {
+                        const fallback = await ctx.issueType(op.repo, op.issueTypeFallback);
+                        if (fallback) {
+                            try {
+                                await (0, projects_js_1.setIssueType)(issue.node_id, fallback.id);
+                                inc(counts, 'issue.typed');
+                            }
+                            catch (error) {
+                                console.warn(`[GitHub API] WARNING: could not assign fallback issue type ` +
+                                    `"${op.issueTypeFallback}" to "${issue.title}": ${errorMessage(error)}`);
+                                inc(counts, 'issue.type.failed');
+                            }
+                        }
+                    }
+                    if (op.titleFallbackPrefix && !issue.title.startsWith(op.titleFallbackPrefix)) {
+                        const newTitle = `${op.titleFallbackPrefix}${issue.title}`;
+                        await (0, issues_js_1.editIssue)(op.repo, issue.number, { title: newTitle });
+                        ctx.retitleIssue(op.repo, issue.title, newTitle);
+                        issue = { ...issue, title: newTitle };
+                        inc(counts, 'issue.retitled');
+                    }
                 }
             }
             if (op.addToProject) {
@@ -343,7 +394,7 @@ async function executeOp(ctx, op, state) {
             if (!option)
                 throw new Error(`status option "${op.status}" not found`);
             const items = await ctx.items(project);
-            const item = findItem(items, { title: op.title, titlePrefix: op.title });
+            const item = findItem(items, { title: op.title, altTitles: op.altTitles });
             if (!item)
                 throw new Error(`board item not found: ${op.title}`);
             await (0, projects_js_1.editItemField)({

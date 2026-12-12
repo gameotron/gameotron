@@ -80,7 +80,9 @@ Re-running any command is safe.
 skipped) and ensures one issue per line:
 
 - title `Test <n>: <steps>` (puppeteer) or `Review <id>: <what>` (static probe)
-- label `test`, issue type `Test`, added to the run board
+- label `test`, issue type `Test` — or the built-in type `Task` with title
+  prefix `Test - ` when the PAT cannot create native issue types
+- added to the run board
 - idempotent by exact title, so appending cases later only creates the new ones
 
 `tests status` resolves the testcase key to that title and sets the board
@@ -98,7 +100,9 @@ The verdict itself stays in `test_report_*.txt` / `review_probe_summary.json`.
 Native issue types/fields (`Test`, `Status` = PASS/FAIL/BLOCKED/SKIPPED) are
 owner-level GitHub features: creating them needs a PAT with `user` (personal)
 or `admin:org` (organization). With only `repo` + `project` the setup logs a
-warning and degrades to the `test` label; board status tracking is unchanged.
+warning and degrades: testcase issues use the built-in type `Task`, the title
+prefix `Test - ` and the `test` label. Board status tracking is unchanged, and
+`tests status` resolves both title variants (prefixed and plain).
 
 ## Files written
 

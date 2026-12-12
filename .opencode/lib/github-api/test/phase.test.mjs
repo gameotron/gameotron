@@ -178,6 +178,9 @@ test('buildTestIssueOps creates one Test-typed issue per testcase', (t) => {
   ]);
   for (const op of issues) {
     assert.equal(op.issueType, 'Test');
+    assert.equal(op.issueTypeFallback, 'Task');
+    assert.equal(op.titleFallbackPrefix, 'Test - ');
+    assert.deepEqual(op.altTitles, [`Test - ${op.title}`]);
     assert.equal(op.repo, 'gameotron-20260101_120000-sleigh-dash');
     assert.equal(op.addToProject, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
     assert.deepEqual(op.labels, ['test']);
@@ -195,6 +198,7 @@ test('buildTestStatusOps resolves numeric and review keys to issue titles', (t) 
       project: 'Gameotron Konzepte 20260101_120000 · Sleigh Dash',
       title: 'Test 2: Title screen renders Start + How to Play',
       status: 'In Progress',
+      altTitles: ['Test - Test 2: Title screen renders Start + How to Play'],
     },
   ]);
   assert.equal(
@@ -221,6 +225,10 @@ test('buildTestStatusBatchOps and buildTestStatusAllOps batch one op per case', 
   assert.deepEqual(batch.map((op) => [op.title, op.status]), [
     ['Test 1: Page loads without crash', 'Done'],
     ['Review near-miss-once: near miss bonus awarded once', 'Todo'],
+  ]);
+  assert.deepEqual(batch.map((op) => op.altTitles), [
+    ['Test - Test 1: Page loads without crash'],
+    ['Test - Review near-miss-once: near miss bonus awarded once'],
   ]);
 
   const all = buildTestStatusAllOps(runDir, 'In Progress');

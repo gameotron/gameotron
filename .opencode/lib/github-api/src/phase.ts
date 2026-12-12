@@ -665,10 +665,17 @@ export function allTestcaseRefs(runDir: string): TestCaseRef[] {
   return [...parseTestcaseRefs(runDir), ...parseReviewCaseRefs(runDir)];
 }
 
+/** Title prefix used when the native "Test" issue type is unavailable. */
+export const TEST_ISSUE_TITLE_PREFIX = 'Test - ';
+
 /**
- * Create one real issue of type "Test" per testcase (idempotent by title) and
- * add it to the run board. Call this right after testcases.txt/review_cases.txt
- * are generated, BEFORE the tests execute.
+ * Create one real issue per testcase (idempotent by title) and add it to the
+ * run board. Call this right after testcases.txt/review_cases.txt are
+ * generated, BEFORE the tests execute.
+ *
+ * Preferred: native issue type "Test". When the PAT cannot create it, the
+ * publisher assigns the existing "Task" type and prefixes the title with
+ * "Test - " (the "test" label is set in both cases).
  */
 export function buildTestIssueOps(runDir: string): PublishOp[] {
   const ctx = deriveRun(runDir);
@@ -689,6 +696,9 @@ export function buildTestIssueOps(runDir: string): PublishOp[] {
       labelColors: { test: '0e8a16' },
       addToProject: ctx.board,
       issueType: 'Test',
+      issueTypeFallback: 'Task',
+      titleFallbackPrefix: TEST_ISSUE_TITLE_PREFIX,
+      altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
     });
   }
   return ops;
@@ -735,6 +745,7 @@ export function buildTestStatusBatchOps(runDir: string, updates: TestStatusUpdat
       project: ctx.board,
       title: found.title,
       status: update.status,
+      altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${found.title}`],
     });
   }
   return ops;
@@ -751,6 +762,7 @@ export function buildTestStatusAllOps(runDir: string, status: string): PublishOp
     project: ctx.board,
     title: testcase.title,
     status,
+    altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
   }));
 }
 
@@ -761,7 +773,15 @@ export function buildTestStatusAllOps(runDir: string, status: string): PublishOp
 export function buildTestStatusOps(runDir: string, key: string, status: string): PublishOp[] {
   const ctx = deriveRun(runDir);
   const found = resolveTestcase(allTestcaseRefs(runDir), key);
-  return [{ op: 'issue.status', project: ctx.board, title: found.title, status }];
+  return [
+    {
+      op: 'issue.status',
+      project: ctx.board,
+      title: found.title,
+      status,
+      altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${found.title}`],
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------

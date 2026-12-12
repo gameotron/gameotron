@@ -856,23 +856,27 @@ let nativeIssueTypesUnavailable = null;
 let nativeIssueFieldsUnavailable = null;
 /**
  * Ensure an issue type exists at the owner/org level (create if missing).
- * Returns null when the token/plan cannot manage native issue types.
+ * Returns null when the token/plan cannot create issue types.
+ *
+ * An existing type (e.g. the built-in "Task") is still returned after a
+ * failed creation attempt: listing types needs only `repo` scope, so the
+ * fallback type stays usable.
  */
 async function ensureIssueType(repoOwner, repoName, name, description, color) {
-    if (nativeIssueTypesUnavailable)
-        return null;
     try {
         const existing = await findIssueTypeByName(repoOwner, repoName, name);
         if (existing)
             return existing;
+        if (nativeIssueTypesUnavailable)
+            return null;
         const ownerId = await getRepositoryOwnerId(repoOwner, repoName);
         console.log(`[GitHub API] Creating issue type "${name}"...`);
         return await createIssueType({ ownerId, name, description, color });
     }
     catch (error) {
         nativeIssueTypesUnavailable = (0, client_js_1.formatError)(error);
-        console.warn(`[GitHub API] WARNING: native issue types unavailable (${nativeIssueTypesUnavailable}). ` +
-            `Falling back to the "test" label. Add PAT scope "user" (or "admin:org") to enable issue type "${name}".`);
+        console.warn(`[GitHub API] WARNING: cannot create issue type "${name}" (${nativeIssueTypesUnavailable}). ` +
+            `Existing types (e.g. "Task") are still used; add PAT scope "user" (or "admin:org") to create it.`);
         return null;
     }
 }
@@ -995,13 +999,13 @@ async function listCustomFields(repoOwner, repoName) {
  * Returns null when the token/plan cannot manage issue fields.
  */
 async function ensureCustomField(repoOwner, repoName, name, dataType, singleSelectOptions) {
-    if (nativeIssueFieldsUnavailable)
-        return null;
     try {
         const fields = await listCustomFields(repoOwner, repoName);
         const existing = fields.find(f => f.name === name);
         if (existing)
             return existing;
+        if (nativeIssueFieldsUnavailable)
+            return null;
         const ownerId = await getRepositoryOwnerId(repoOwner, repoName);
         console.log(`[GitHub API] Creating issue field "${name}" (${dataType})...`);
         return await createCustomField({ ownerId, name, dataType, singleSelectOptions });

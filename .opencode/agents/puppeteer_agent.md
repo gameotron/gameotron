@@ -127,9 +127,12 @@ change a test result or stop the run.
 
 Stable testcase numbers are the IDs. The board uses its normal statuses
 (`Todo`, `In Progress`, `Done`); unknown IDs are skipped with a warning, so one
-typo cannot drop the batch. `Test <n>: …` issues are created as native issue
-type `Test` when the PAT allows it (`user`/`admin:org` scope); otherwise they
-get the `test` label and are tracked identically.
+typo cannot drop the batch.
+
+Issue shape: native issue type `Test` when the PAT may create it
+(`user`/`admin:org` scope). Otherwise the issue uses the built-in type `Task`,
+the title prefix `Test - ` (e.g. `Test - Test 12: …`) and the `test` label;
+`tests status` resolves both title variants.
 
 ## Verification scope (top5 Nachtrag B — GDD wins over test arithmetic)
 - When a plan line's `EXPECT:` contradicts `gdd.md` (scoring math, timings,

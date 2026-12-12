@@ -62,7 +62,7 @@ Checkpoint E (after juice):   juiced index.html
 | `audio_direction.txt` | `audio_direction.txt` | draft issue, title prefix `Audio Direction:` |
 | `visual_direction.txt` | `visual_direction.txt` | draft issue, title prefix `Visual Direction:` |
 | `index.html` | `index.html` | none (push only) |
-| `testcases.txt` | `testcases.txt` | one **Test issue per line** — created by `puppeteer_agent` via `ghx tests issues`, not by checkpoint C (push only here) |
+| `testcases.txt` | `testcases.txt` | one **Test issue per line** — created by `puppeteer_agent` via `ghx tests issues`, not by checkpoint C (push only here); without PAT scope: type `Task`, title prefix `Test - `, label `test` |
 | `review_cases.txt` | `review_cases.txt` | one **Test issue per line** — created by `review_agent` via `ghx tests issues` (push only here) |
 | `buglist_*.txt` | same filename | **real issues** in the run's repo + added to the board |
 | `runtime_errors_*.txt` | same filename | none (push only) |

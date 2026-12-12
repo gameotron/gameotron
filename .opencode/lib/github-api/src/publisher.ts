@@ -31,7 +31,7 @@ import {
   convertDraftIssue,
   addIssueToProject,
 } from './projects.js';
-import { createIssue, ensureLabel, listIssues } from './issues.js';
+import { createIssue, editIssue, ensureLabel, listIssues } from './issues.js';
 import type { Issue, ProjectField, ProjectItem, ProjectV2, IssueType } from './types.js';
 import { mergeReadmeContent } from './phase.js';
 
@@ -87,6 +87,12 @@ export interface IssueEnsureOp {
   addToProject?: string;
   /** Issue type name (owner/org level), e.g. "Test"; assigned idempotently. */
   issueType?: string;
+  /** Fallback issue type when `issueType` cannot be assigned, e.g. "Task". */
+  issueTypeFallback?: string;
+  /** Prefix prepended to the title when the fallback type is used, e.g. "Test - ". */
+  titleFallbackPrefix?: string;
+  /** Additional titles accepted when looking up an existing issue (e.g. the prefixed variant). */
+  altTitles?: string[];
 }
 
 export interface StatusOp {
@@ -95,6 +101,8 @@ export interface StatusOp {
   title: string;
   status: string;
   field?: string;
+  /** Additional item titles accepted when resolving the item (e.g. the prefixed variant). */
+  altTitles?: string[];
 }
 
 export interface DraftEnsureOp {
@@ -267,6 +275,20 @@ class PublisherContext {
     else this.issueCache.set(repo, [issue]);
   }
 
+  /** Keep cached issue/board titles in sync after a rename. */
+  retitleIssue(repo: string, oldTitle: string, newTitle: string): void {
+    const issues = this.issueCache.get(repo);
+    if (issues) {
+      const found = issues.find((i) => i.title === oldTitle);
+      if (found) found.title = newTitle;
+    }
+    for (const items of this.itemCache.values()) {
+      for (const item of items) {
+        if (item.title === oldTitle) item.title = newTitle;
+      }
+    }
+  }
+
   async ensureLabel(repo: string, name: string, color: string, description?: string): Promise<void> {
     const key = `${repo}\u0000${name}`;
     if (this.labelCache.has(key)) return;
@@ -277,10 +299,11 @@ class PublisherContext {
 
 function findItem(
   items: ProjectItem[],
-  opts: { title?: string; titlePrefix?: string }
+  opts: { title?: string; titlePrefix?: string; altTitles?: string[] }
 ): ProjectItem | undefined {
   if (opts.title) {
-    const exact = items.find((i) => i.title === opts.title);
+    const candidates = [opts.title, ...(opts.altTitles || [])];
+    const exact = items.find((i) => candidates.includes(i.title));
     if (exact) return exact;
   }
   if (opts.titlePrefix) {
@@ -459,7 +482,8 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
       }
 
       const existingIssues = await ctx.issues(op.repo);
-      let issue = existingIssues.find((i) => i.title === op.title);
+      const candidates = [op.title, ...(op.altTitles || [])];
+      let issue = existingIssues.find((i) => candidates.includes(i.title));
       if (issue) {
         inc(counts, 'issue.reused');
       } else {
@@ -474,13 +498,50 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
         inc(counts, 'issue.created');
       }
 
-      if (op.issueType && issue.node_id) {
-        const type = await ctx.issueType(op.repo, op.issueType);
-        if (type) {
-          await setIssueType(issue.node_id, type.id);
-          inc(counts, 'issue.typed');
-        } else {
-          inc(counts, 'issue.type.unavailable');
+      if (op.issueType) {
+        let assigned = false;
+        if (issue.node_id) {
+          const type = await ctx.issueType(op.repo, op.issueType);
+          if (type) {
+            try {
+              await setIssueType(issue.node_id, type.id);
+              inc(counts, 'issue.typed');
+              assigned = true;
+            } catch (error) {
+              console.warn(
+                `[GitHub API] WARNING: could not assign issue type "${op.issueType}" ` +
+                  `to "${issue.title}": ${errorMessage(error)}`
+              );
+              inc(counts, 'issue.type.failed');
+            }
+          } else {
+            inc(counts, 'issue.type.unavailable');
+          }
+        }
+
+        if (!assigned && op.issueTypeFallback) {
+          if (issue.node_id) {
+            const fallback = await ctx.issueType(op.repo, op.issueTypeFallback);
+            if (fallback) {
+              try {
+                await setIssueType(issue.node_id, fallback.id);
+                inc(counts, 'issue.typed');
+              } catch (error) {
+                console.warn(
+                  `[GitHub API] WARNING: could not assign fallback issue type ` +
+                    `"${op.issueTypeFallback}" to "${issue.title}": ${errorMessage(error)}`
+                );
+                inc(counts, 'issue.type.failed');
+              }
+            }
+          }
+          if (op.titleFallbackPrefix && !issue.title.startsWith(op.titleFallbackPrefix)) {
+            const newTitle = `${op.titleFallbackPrefix}${issue.title}`;
+            await editIssue(op.repo, issue.number, { title: newTitle });
+            ctx.retitleIssue(op.repo, issue.title, newTitle);
+            issue = { ...issue, title: newTitle };
+            inc(counts, 'issue.retitled');
+          }
         }
       }
 
@@ -523,7 +584,7 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
       const option = field.options?.find((o) => o.name === op.status);
       if (!option) throw new Error(`status option "${op.status}" not found`);
       const items = await ctx.items(project);
-      const item = findItem(items, { title: op.title, titlePrefix: op.title });
+      const item = findItem(items, { title: op.title, altTitles: op.altTitles });
       if (!item) throw new Error(`board item not found: ${op.title}`);
       await editItemField({
         projectId: project.id,

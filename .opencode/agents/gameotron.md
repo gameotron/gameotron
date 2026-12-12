@@ -143,10 +143,12 @@ Phase 5: Implementation
   severity-labeled issue per bug, parsed deterministically from the buglists.
 - Testcase tracking: right after generating `testcases.txt` / `review_cases.txt`
   the test agents run `ghx tests issues` (one real issue per testcase, issue
-  type `Test`, idempotent by title). Before each harness/probe pass they set
-  the executing cases `In Progress` (`ghx tests status --all`, filtered:
-  `--set "<id>=In Progress"`), and after the pass they set the results in ONE
-  batched call (`--set "<id>=Done"` / `Todo`). Status updates are non-blocking.
+  type `Test`, idempotent by title; without PAT scope for native issue types:
+  built-in type `Task`, title prefix `Test - `, label `test`). Before each
+  harness/probe pass they set the executing cases `In Progress`
+  (`ghx tests status --all`, filtered: `--set "<id>=In Progress"`), and after
+  the pass they set the results in ONE batched call (`--set "<id>=Done"` /
+  `Todo`). Status updates are non-blocking.
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
   * SUB review_agent (static analysis → buglist_HHmmss.txt)
   * SUB puppeteer_agent in parallel — it generates `testcases.txt` once per run

@@ -103,7 +103,9 @@ once per run and reused in every cycle — never recreated or rewritten per cycl
 
 1. After creating or extending `review_cases.txt`:
    `node .opencode/lib/github-api/ghx.mjs tests issues --run <runDir>`
-   (one `Review <id>: <what>` issue per case, idempotent by title).
+   (one `Review <id>: <what>` issue per case, idempotent by title). With a PAT
+   that may create issue types the type is `Test`; otherwise the built-in type
+   `Task`, the title prefix `Test - ` and the `test` label are used.
 2. Before the probe pass:
    `... tests status --run <runDir> --all --status "In Progress"` —
    for a single-case run instead:

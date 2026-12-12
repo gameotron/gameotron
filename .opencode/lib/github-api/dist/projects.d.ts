@@ -134,7 +134,11 @@ export declare function createIssueType(options: CreateIssueTypeOptions): Promis
 export declare function findIssueTypeByName(repoOwner: string, repoName: string, name: string): Promise<IssueType | null>;
 /**
  * Ensure an issue type exists at the owner/org level (create if missing).
- * Returns null when the token/plan cannot manage native issue types.
+ * Returns null when the token/plan cannot create issue types.
+ *
+ * An existing type (e.g. the built-in "Task") is still returned after a
+ * failed creation attempt: listing types needs only `repo` scope, so the
+ * fallback type stays usable.
  */
 export declare function ensureIssueType(repoOwner: string, repoName: string, name: string, description?: string, color?: string): Promise<IssueType | null>;
 /**

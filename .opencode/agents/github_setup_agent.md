@@ -100,7 +100,8 @@ The `setupProjectWithBoardViewAndTestType()` function performs:
    `ensureRepositoryLinkedToProject(projectId, owner, repoName, boardViewId)`
 4. **Ensure native issue type "Test"** — `ensureIssueType(owner, repoName, 'Test', ...)`.
    Owner-level GitHub feature: needs PAT scope `user` (personal) or `admin:org`
-   (organization). Without it the setup warns and continues (returns `null`).
+   (organization). Without it the setup warns and continues; test issues then
+   use the built-in type `Task`, the title prefix `Test - ` and the `test` label.
 5. **Ensure owner-level issue field "Status"** with options `PASS`, `FAIL`,
    `BLOCKED`, `SKIPPED` —
    `ensureCustomField(owner, repoName, 'Status', 'SINGLE_SELECT', ['PASS', 'FAIL', 'BLOCKED', 'SKIPPED'])`.
@@ -154,7 +155,7 @@ If any write operation fails (API error, rate limit, permissions):
   - Project:       Gameotron Konzepte <RUN_ID> · <Theme> (created/reused)
   - Board view:    board (BOARD, position 1)
   - Repo linked:   yes (view: board)
-  - Test type:     Test (created/reused) | skipped (PAT needs user/admin:org)
+  - Test type:     Test (created/reused) | Task fallback (title prefix "Test - ", label "test")
   - Status field:  Status (SINGLE_SELECT: PASS, FAIL, BLOCKED, SKIPPED) | skipped (PAT scope)
   RESULT: PASS — repository and project prepared
      or

@@ -8,7 +8,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEPLOY_ACTIONS = exports.README_END = exports.README_START = void 0;
+exports.TEST_ISSUE_TITLE_PREFIX = exports.DEPLOY_ACTIONS = exports.README_END = exports.README_START = void 0;
 exports.deriveRun = deriveRun;
 exports.parseConcepts = parseConcepts;
 exports.parseExpertScores = parseExpertScores;
@@ -575,10 +575,16 @@ function parseReviewCaseRefs(runDir) {
 function allTestcaseRefs(runDir) {
     return [...parseTestcaseRefs(runDir), ...parseReviewCaseRefs(runDir)];
 }
+/** Title prefix used when the native "Test" issue type is unavailable. */
+exports.TEST_ISSUE_TITLE_PREFIX = 'Test - ';
 /**
- * Create one real issue of type "Test" per testcase (idempotent by title) and
- * add it to the run board. Call this right after testcases.txt/review_cases.txt
- * are generated, BEFORE the tests execute.
+ * Create one real issue per testcase (idempotent by title) and add it to the
+ * run board. Call this right after testcases.txt/review_cases.txt are
+ * generated, BEFORE the tests execute.
+ *
+ * Preferred: native issue type "Test". When the PAT cannot create it, the
+ * publisher assigns the existing "Task" type and prefixes the title with
+ * "Test - " (the "test" label is set in both cases).
  */
 function buildTestIssueOps(runDir) {
     const ctx = deriveRun(runDir);
@@ -599,6 +605,9 @@ function buildTestIssueOps(runDir) {
             labelColors: { test: '0e8a16' },
             addToProject: ctx.board,
             issueType: 'Test',
+            issueTypeFallback: 'Task',
+            titleFallbackPrefix: exports.TEST_ISSUE_TITLE_PREFIX,
+            altTitles: [`${exports.TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
         });
     }
     return ops;
@@ -634,6 +643,7 @@ function buildTestStatusBatchOps(runDir, updates) {
             project: ctx.board,
             title: found.title,
             status: update.status,
+            altTitles: [`${exports.TEST_ISSUE_TITLE_PREFIX}${found.title}`],
         });
     }
     return ops;
@@ -649,6 +659,7 @@ function buildTestStatusAllOps(runDir, status) {
         project: ctx.board,
         title: testcase.title,
         status,
+        altTitles: [`${exports.TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
     }));
 }
 /**
@@ -658,7 +669,15 @@ function buildTestStatusAllOps(runDir, status) {
 function buildTestStatusOps(runDir, key, status) {
     const ctx = deriveRun(runDir);
     const found = resolveTestcase(allTestcaseRefs(runDir), key);
-    return [{ op: 'issue.status', project: ctx.board, title: found.title, status }];
+    return [
+        {
+            op: 'issue.status',
+            project: ctx.board,
+            title: found.title,
+            status,
+            altTitles: [`${exports.TEST_ISSUE_TITLE_PREFIX}${found.title}`],
+        },
+    ];
 }
 // ---------------------------------------------------------------------------
 // Reporting

@@ -80,10 +80,16 @@ export declare function parseTestcaseRefs(runDir: string): TestCaseRef[];
  */
 export declare function parseReviewCaseRefs(runDir: string): TestCaseRef[];
 export declare function allTestcaseRefs(runDir: string): TestCaseRef[];
+/** Title prefix used when the native "Test" issue type is unavailable. */
+export declare const TEST_ISSUE_TITLE_PREFIX = "Test - ";
 /**
- * Create one real issue of type "Test" per testcase (idempotent by title) and
- * add it to the run board. Call this right after testcases.txt/review_cases.txt
- * are generated, BEFORE the tests execute.
+ * Create one real issue per testcase (idempotent by title) and add it to the
+ * run board. Call this right after testcases.txt/review_cases.txt are
+ * generated, BEFORE the tests execute.
+ *
+ * Preferred: native issue type "Test". When the PAT cannot create it, the
+ * publisher assigns the existing "Task" type and prefixes the title with
+ * "Test - " (the "test" label is set in both cases).
  */
 export declare function buildTestIssueOps(runDir: string): PublishOp[];
 export interface TestStatusUpdate {

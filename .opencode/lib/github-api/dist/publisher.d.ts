@@ -48,6 +48,12 @@ export interface IssueEnsureOp {
     addToProject?: string;
     /** Issue type name (owner/org level), e.g. "Test"; assigned idempotently. */
     issueType?: string;
+    /** Fallback issue type when `issueType` cannot be assigned, e.g. "Task". */
+    issueTypeFallback?: string;
+    /** Prefix prepended to the title when the fallback type is used, e.g. "Test - ". */
+    titleFallbackPrefix?: string;
+    /** Additional titles accepted when looking up an existing issue (e.g. the prefixed variant). */
+    altTitles?: string[];
 }
 export interface StatusOp {
     op: 'issue.status';
@@ -55,6 +61,8 @@ export interface StatusOp {
     title: string;
     status: string;
     field?: string;
+    /** Additional item titles accepted when resolving the item (e.g. the prefixed variant). */
+    altTitles?: string[];
 }
 export interface DraftEnsureOp {
     op: 'draft.ensure';
