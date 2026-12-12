@@ -170,3 +170,69 @@ export interface EnsureLabelOptions {
   color: string;
   description?: string;
 }
+
+// Project V2 Views
+export interface ProjectView {
+  id: string;
+  name: string;
+  layout: string; // BOARD, TABLE, ROADMAP
+  number: number;
+  visible: boolean;
+}
+
+export interface CreateViewOptions {
+  projectId: string;
+  name: string;
+  layout: 'BOARD' | 'TABLE' | 'ROADMAP';
+}
+
+export interface UpdateViewOptions {
+  projectId: string;
+  viewId: string;
+  name?: string;
+  layout?: 'BOARD' | 'TABLE' | 'ROADMAP';
+}
+
+export interface ReorderViewsOptions {
+  projectId: string;
+  viewIds: string[]; // ordered list of view IDs
+}
+
+// Repository-Project linking
+export interface LinkRepositoryToProjectOptions {
+  projectId: string;
+  repositoryId: string;
+  viewId?: string; // specific view to show in repo's project tab
+}
+
+// Custom Issue Types (Project V2)
+export interface CreateIssueTypeOptions {
+  projectId: string;
+  name: string;
+  description?: string;
+  color?: string;
+  icon?: string;
+}
+
+export interface IssueType {
+  id: string;
+  name: string;
+  description?: string;
+  color?: string;
+  icon?: string;
+}
+
+export interface CreateCustomFieldOptions {
+  projectId: string;
+  issueTypeId: string;
+  name: string;
+  dataType: string;
+  singleSelectOptions?: string[];
+}
+
+export interface CustomField {
+  id: string;
+  name: string;
+  dataType: string;
+  options?: { id: string; name: string }[];
+}

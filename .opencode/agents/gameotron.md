@@ -20,14 +20,13 @@ YOURSELF directly in this session and spawn only four specialist subagents.
   `.opencode/agents/<name>.md` ONCE and follow it as the authoritative task
   spec (its Input/Process/Output sections define the work). Read it only
   when its phase starts — never preload all spec files.
-- **GitHub boundary (V1+V3):** ALL GitHub work goes through one CLI:
-  `node .opencode/lib/github-api/ghx.mjs <command> --run <runDir>`.
-  Never import `@octokit/*` or the shared client in a tool call and never call
-  the API inline. Content phases only write local files (plus
-  `juice_gaps.json`); `ghx` resolves all IDs, batches the calls, is idempotent
-  and writes a compact summary (`publish_summary_<label>.json`) plus the
-  phase report. Read only the printed summary line and the report path.
-  Command reference: `.opencode/lib/github-api/README.md`.
+- **Direct GitHub API via shared client:** ALL GitHub operations use the shared
+  Octokit.js client in `.opencode/lib/github-api/` (REST for repos, GraphQL
+  for Projects v2). Import and call functions directly in `execute` calls —
+  batch repetitive operations in loops, never one round-trip per operation.
+  The spec files of projects/artifacts/juice/deployment/github_setup_agent
+  contain the patterns. Content phases only write local files; publishing
+  phases commit files and manipulate Projects v2 via the shared library.
 - **Context hygiene (measures 3+5):**
   * Pass file PATHS (+ a 2-3 line summary), never file contents, when handing
     work to a subagent — the subagent reads what it needs itself.
@@ -58,13 +57,25 @@ YOURSELF directly in this session and spawn only four specialist subagents.
 
 Always follow this exact sequence (INLINE = you execute; SUB = spawn agent):
 
-Phase 0: Preflight [INLINE]
-- Run `node .opencode/lib/github-api/ghx.mjs preflight --run gameotron_output/<RUN_ID>`
-  (checks env GITHUB_PAT/GITHUB_OWNER + read-only REST/GraphQL probes and
-  writes `github_setup_report.txt`)
-- If the command exits non-zero: show its failure block (which check failed +
-  how to fix) and STOP the pipeline — no further phase executes until the user
-  has fixed the setup and restarted
+Phase 0: Preflight & Repository/Project Setup [INLINE]
+- Read `.opencode/agents/github_setup_agent.md` and execute its process yourself:
+  1. **Preflight checks (read-only):** verify `GITHUB_PAT`/`GITHUB_OWNER` + live
+     REST/GraphQL probes via `verifyPreflight()` from the shared library.
+     Write `github_setup_report.txt` with results.
+  2. **If ANY preflight check fails:** show the failure block (which check failed
+     + how to fix) and STOP the pipeline — no further phase executes until the
+     user has fixed the setup and restarted.
+  3. **If preflight PASSED — Repository & Project Setup (write operations):**
+     - Derive repo name and project title from `RUN_ID` + `theme.txt` (see
+       `projects_agent.md` naming scheme)
+     - Ensure repository exists: `ensureRepository(repoName, { private: true, autoInit: true })`
+     - Full project setup via `setupProjectWithBoardViewAndTestType()`:
+       * Ensure project exists
+       * Ensure Board view "board" exists and is at position 1
+       * Link repository to project with the board view
+       * Create "Test" issue type with "Status" field (PASS, FAIL, BLOCKED, SKIPPED)
+     - Append setup results to `github_setup_report.txt`
+  4. **If ANY setup operation fails:** show error and STOP the pipeline.
 
 Phase 1: Discovery [INLINE]
 - theme_override provided → use it directly (write theme.txt), skip discovery
@@ -81,12 +92,11 @@ Phase 2: Ideation [INLINE]
   ask the user which concept will be implemented before evaluation continues.
   Without `approval_override` this gate must NOT be shown.
 - Follow `.opencode/agents/evaluation_agent.md`: weighted ranking → selected_concept.txt
-- Publish: `node .opencode/lib/github-api/ghx.mjs publish concepts --run <runDir>`
-  (draft issues per concept, score fields, three input files committed + linked
-  in the selected-concept draft, 19 losers archived, winner converted to a real
-  issue — all in ONE deterministic run, additive, never blocks the pipeline).
-  The publisher derives repo/board from the run folder + `theme.txt`; find the
-  naming scheme in `projects_agent.md`.
+- **Publish per `.opencode/agents/projects_agent.md`** (naming scheme there:
+  `gameotron-<RUN_ID>-<theme-slug>`): draft issues per concept, score fields,
+  three input files committed + linked in the selected-concept draft, archive
+  the 19 losers, convert the winner to a real issue — **as a single batched
+  execute loop** using the shared GitHub API client, additive, never blocks the pipeline
 
 Phase 3: Design [INLINE]
 - Follow `.opencode/agents/gdd_agent.md`: create gdd.md for the selected concept
@@ -94,58 +104,47 @@ Phase 3: Design [INLINE]
 Phase 4: Concept Development [INLINE]
 - Follow `.opencode/agents/audio_agent.md` → audio_direction.txt
 - Follow `.opencode/agents/visual_agent.md` → visual_direction.txt
-- **Publish checkpoint A (merged):**
-  `node .opencode/lib/github-api/ghx.mjs publish checkpoint A --run <runDir>`
-  (commits gdd.md + audio_direction.txt + visual_direction.txt and adds the
-  three draft issues "GDD:", "Audio Direction:", "Visual Direction:")
+- **Publish checkpoint A (merged):** follow `.opencode/agents/artifacts_agent.md`
+  once to commit gdd.md + audio_direction.txt + visual_direction.txt and add
+  the three draft issues ("GDD:", "Audio Direction:", "Visual Direction:")
+  using the shared GitHub API client in a single batched execute loop
 
 Phase 5: Implementation
 - SUB: `code_agent` implements the game as a single index.html (touch + mouse)
-- **Publish checkpoint B:** `ghx publish checkpoint B --run <runDir>` → commits index.html
+- **Publish checkpoint B:** artifacts spec → commit index.html (batched, byte-exact)
 - **Publish checkpoint C:** before any bugfix work runs, publish the review/test
-  files AND open the issues (bugfix needs them for board tracking):
-  `ghx publish checkpoint C --run <runDir>` after `review_agent` +
-  `puppeteer_agent` (both SUB, run in parallel). It commits testcases.txt /
-  buglist_*.txt / runtime_errors_*.txt / test_report_*.txt and opens ONE real
-  severity-labeled issue per bug, parsed deterministically from the buglists.
+  files AND open the issues (bugfix needs them for board tracking): after
+  `review_agent` + `puppeteer_agent` (both SUB, run in parallel), follow the
+  artifacts spec once to commit testcases.txt / buglist_*.txt /
+  runtime_errors_*.txt / test_report_*.txt and to open ONE real severity-labeled
+  issue per bug — creation in ONE batched execute loop
 - Loop review → bugfix cycles until no CRITICAL/HIGH/MEDIUM issues remain or max 3 cycles reached:
-  * SUB review_agent (static analysis + reusable probe → buglist_HHmmss.txt;
-    probe frame `_review_probe.cjs` and `review_cases.txt` are reused across
-    cycles, new findings become case lines)
-  * SUB puppeteer_agent in parallel — it generates `testcases.txt` once in cycle 1
-    (STANDARD + GDD sections, every test one line; format in
-    puppeteer_agent.md) and reuses it in later cycles (append-only additions
-    with stable IDs) and writes runtime_errors_HHmmss.txt +
-    test_report_HHmmss.txt (1:1 per plan line) + `harness_summary_<label>.txt`
-    per harness run. Inputs: PATHS to gdd.md +
-    index.html + the requested viewports (default: desktop). It reuses the
-    previous harness with a hard budget of 2 process starts per cycle (counter
-    in the run folder; 3rd start only with `--force "<reason>"`)
+  * SUB review_agent (static analysis → buglist_HHmmss.txt)
+  * SUB puppeteer_agent in parallel — it generates `testcases.txt` itself each
+    cycle (STANDARD + GDD sections, every test one line; format in
+    puppeteer_agent.md) and writes runtime_errors_HHmmss.txt +
+    test_report_HHmmss.txt (1:1 per plan line). Inputs: PATHs to gdd.md +
+    index.html. It reuses the previous harness (max 2 debug iterations)
   * publish checkpoint C (see above) — ALWAYS before bugfix runs
   * SUB bugfix_agent in **batches of max 10 bugs per invocation** (combined
-    review+runtime list, `FIXED BUGS:` appended; board status strictly per
-    issue In Progress → Done via `ghx board status --set "<title>=<Status>"`,
-    never batch-set)
+    review+runtime list, `FIXED BUGS:` appended, board status strictly per
+    issue In Progress → Done, never batch-set, IDs resolved fresh)
   * index.html fixes are pushed ONLY ONCE after the final cycle
     (publish checkpoint D) — no push per cycle
-- **Publish checkpoint D (once, after the loop):**
-  `ghx publish checkpoint D --run <runDir>` → commits the final index.html +
-  all updated buglists
+- **Publish checkpoint D (once, after the loop):** artifacts spec → commit the
+  final index.html + all updated buglists (batched)
 
 Phase 5.5: Polish [INLINE]
 - Follow `.opencode/agents/juice_agent.md`: max 5 gaps, surgical additions
-  behind juiceEnabled. The agent writes `juice_gaps.txt` (human) +
-  `juice_gaps.json` (machine), then runs `ghx juice plan --run <runDir>`
-  (one real issue per gap, batched) and updates status per feature with
-  `ghx board status`.
-- **Publish checkpoint E:** `ghx publish checkpoint E --run <runDir>` →
-  commits the juiced index.html
+  behind juiceEnabled, one real issue per gap (batched loop), per-issue status
+  In Progress → Done, push juice_gaps.txt + juice_report.txt (sha on update)
+- **Publish checkpoint E:** commit the juiced index.html (batched)
 
 Phase 6: Deployment [INLINE]
-- Follow `.opencode/agents/deployment_agent.md`: `ghx deploy issues --run <runDir>`
-  opens one real issue per action; per-action status via
-  `ghx board status --set "<action title>=<Status>"`
-- `ghx deploy push --run <runDir>` commits build/index.html, description.txt,
+- Follow `.opencode/agents/deployment_agent.md`: one real issue per action
+  (batched), per-action status In Progress → Done, push build/index.html,
+  description.txt, tags.txt, butler-log.txt, butler status as auth check
+- Ask for explicit user confirmation before any Butler upload runs
   tags.txt, butler-log.txt AND syncs README.md from description.txt
 - Butler upload is **disabled by default**: the action issue is created but stays
   `Todo`. After deployment finishes, print the hint:
