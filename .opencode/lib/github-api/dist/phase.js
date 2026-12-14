@@ -610,16 +610,22 @@ function buildTestIssueOps(runDir) {
         { op: 'repo.ensure', repo: ctx.repo },
         { op: 'project.ensure', title: ctx.board },
     ];
+    // Evidence for cases that already failed in this run: when `tests issues` is
+    // re-run after a harness pass, the testcase issue carries the screenshot link.
+    const failureShots = new Map(parseFailedTests(runDir).map((failure) => [failure.key, failure.screenshot]));
     for (const testcase of cases) {
+        const shot = failureShots.get(testcase.key);
+        const evidence = shot ? `\n\n${screenshotEvidence(ctx, shot)}` : '';
         ops.push({
             op: 'issue.ensure',
             repo: ctx.repo,
             title: testcase.title,
-            body: `${testcase.body}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
+            body: `${testcase.body}${evidence}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
             labels: ['test'],
             labelColors: { test: '0e8a16' },
             addToProject: ctx.board,
             issueType: 'Test',
+            updateBody: true,
             issueTypeFallback: 'Task',
             titleFallbackPrefix: exports.TEST_ISSUE_TITLE_PREFIX,
             altTitles: [`${exports.TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
@@ -715,6 +721,15 @@ function screenshotFor(runDir, reportFile, key) {
     }
     return null;
 }
+/** Absolute blob URL — resolves for every viewer with repo access. */
+function repoBlobUrl(ctx, file) {
+    const normalized = file.split(node_path_1.default.sep).join('/');
+    return `https://github.com/${ctx.owner}/${ctx.repo}/blob/main/${normalized}`;
+}
+/** Evidence line for an issue body: a clickable link to the committed screenshot. */
+function screenshotEvidence(ctx, file) {
+    return `Screenshot: [${file}](${repoBlobUrl(ctx, file)})`;
+}
 function extractExpected(planLine) {
     const segments = planLine
         .split('|')
@@ -771,7 +786,7 @@ function testFailureOp(ctx, failure) {
     if (failure.observed)
         bodyLines.push(`Observed: ${failure.observed}`);
     if (failure.screenshot)
-        bodyLines.push(`Screenshot: ${failure.screenshot}`);
+        bodyLines.push(screenshotEvidence(ctx, failure.screenshot));
     bodyLines.push('', '---', `Quelle: puppeteer_agent · Run: ${ctx.runId} · Testcase: ${failure.key}`);
     return {
         op: 'issue.ensure',
@@ -782,6 +797,7 @@ function testFailureOp(ctx, failure) {
         labelColors: { bug: 'd73a4a' },
         addToProject: ctx.board,
         issueType: 'Bug',
+        updateBody: true,
     };
 }
 /**

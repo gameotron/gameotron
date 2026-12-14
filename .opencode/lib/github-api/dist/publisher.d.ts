@@ -54,6 +54,12 @@ export interface IssueEnsureOp {
     titleFallbackPrefix?: string;
     /** Additional titles accepted when looking up an existing issue (e.g. the prefixed variant). */
     altTitles?: string[];
+    /**
+     * Rewrite the body of a reused issue when it differs from `body`.
+     * Off by default (a reused issue keeps its body); use it for generated,
+     * evidence-bearing issues where a later run adds links (e.g. screenshots).
+     */
+    updateBody?: boolean;
 }
 export interface StatusOp {
     op: 'issue.status';

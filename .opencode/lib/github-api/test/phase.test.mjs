@@ -284,7 +284,10 @@ test('buildTestFailureOps creates one Bug-typed issue per failed test', (t) => {
   assert.equal(issues[0].addToProject, 'Gameotron Konzepte 20260101_120000 · Sleigh Dash');
   assert.match(issues[0].body, /EXPECT: both hit targets visible/);
   assert.match(issues[0].body, /Observed: Start button missing at 800x600/);
-  assert.match(issues[0].body, /Screenshot: screenshot_20260101_130000_2\.png/);
+  assert.match(
+    issues[0].body,
+    /Screenshot: \[screenshot_20260101_130000_2\.png\]\(https:\/\/github\.com\/[^)]*\/gameotron-20260101_120000-sleigh-dash\/blob\/main\/screenshot_20260101_130000_2\.png\)/
+  );
 });
 
 test('checkpoint C includes the failed-test Bug issues', (t) => {
@@ -298,6 +301,27 @@ test('checkpoint C includes the failed-test Bug issues', (t) => {
   assert.equal(reset.status, 'Todo');
   const shot = ops.find((op) => op.op === 'file.commit' && op.path === 'screenshot_20260101_130000_2.png');
   assert.ok(shot, 'checkpoint C commits the failure screenshot');
+});
+
+test('buildTestIssueOps links the failure screenshot after a harness pass', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildTestIssueOps(runDir);
+  const issues = ops.filter((op) => op.op === 'issue.ensure');
+  const failing = issues.find((op) => op.title === 'Test 2: Title screen renders Start + How to Play');
+  const passing = issues.find((op) => op.title === 'Test 1: Page loads without crash');
+
+  assert.match(
+    failing.body,
+    /Screenshot: \[screenshot_20260101_130000_2\.png\]\(https:\/\/github\.com\/[^)]*\/blob\/main\/screenshot_20260101_130000_2\.png\)/
+  );
+  assert.doesNotMatch(passing.body, /Screenshot:/);
+});
+
+test('screenshot evidence URL resolves against the run repository', (t) => {
+  const runDir = makeRunDir(t);
+  const ops = buildTestFailureOps(runDir);
+  const issue = ops.find((op) => op.op === 'issue.ensure');
+  assert.match(issue.body, /\/gameotron-20260101_120000-sleigh-dash\/blob\/main\/screenshot_/);
 });
 
 test('buildCommitOps uses a custom message for per-fix commits', (t) => {

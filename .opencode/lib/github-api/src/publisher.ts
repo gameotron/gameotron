@@ -94,6 +94,12 @@ export interface IssueEnsureOp {
   titleFallbackPrefix?: string;
   /** Additional titles accepted when looking up an existing issue (e.g. the prefixed variant). */
   altTitles?: string[];
+  /**
+   * Rewrite the body of a reused issue when it differs from `body`.
+   * Off by default (a reused issue keeps its body); use it for generated,
+   * evidence-bearing issues where a later run adds links (e.g. screenshots).
+   */
+  updateBody?: boolean;
 }
 
 export interface StatusOp {
@@ -490,6 +496,10 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
       let issue = existingIssues.find((i) => candidates.includes(i.title));
       if (issue) {
         inc(counts, 'issue.reused');
+        if (op.updateBody && issue.body !== op.body) {
+          issue = await editIssue(op.repo, issue.number, { body: op.body });
+          inc(counts, 'issue.body.updated');
+        }
       } else {
         issue = await createIssue({
           owner: process.env.GITHUB_OWNER || '',

@@ -303,6 +303,10 @@ async function executeOp(ctx, op, state) {
             let issue = existingIssues.find((i) => candidates.includes(i.title));
             if (issue) {
                 inc(counts, 'issue.reused');
+                if (op.updateBody && issue.body !== op.body) {
+                    issue = await (0, issues_js_1.editIssue)(op.repo, issue.number, { body: op.body });
+                    inc(counts, 'issue.body.updated');
+                }
             }
             else {
                 issue = await (0, issues_js_1.createIssue)({

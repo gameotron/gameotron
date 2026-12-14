@@ -699,16 +699,24 @@ export function buildTestIssueOps(runDir: string): PublishOp[] {
     { op: 'repo.ensure', repo: ctx.repo },
     { op: 'project.ensure', title: ctx.board },
   ];
+  // Evidence for cases that already failed in this run: when `tests issues` is
+  // re-run after a harness pass, the testcase issue carries the screenshot link.
+  const failureShots = new Map(
+    parseFailedTests(runDir).map((failure) => [failure.key, failure.screenshot])
+  );
   for (const testcase of cases) {
+    const shot = failureShots.get(testcase.key);
+    const evidence = shot ? `\n\n${screenshotEvidence(ctx, shot)}` : '';
     ops.push({
       op: 'issue.ensure',
       repo: ctx.repo,
       title: testcase.title,
-      body: `${testcase.body}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
+      body: `${testcase.body}${evidence}\n\n---\nQuelle: ${testcase.source} · Run: ${ctx.runId} · Testcase: ${testcase.key}\n`,
       labels: ['test'],
       labelColors: { test: '0e8a16' },
       addToProject: ctx.board,
       issueType: 'Test',
+      updateBody: true,
       issueTypeFallback: 'Task',
       titleFallbackPrefix: TEST_ISSUE_TITLE_PREFIX,
       altTitles: [`${TEST_ISSUE_TITLE_PREFIX}${testcase.title}`],
@@ -838,6 +846,17 @@ function screenshotFor(runDir: string, reportFile: string, key: string): string 
   return null;
 }
 
+/** Absolute blob URL — resolves for every viewer with repo access. */
+function repoBlobUrl(ctx: RunContext, file: string): string {
+  const normalized = file.split(path.sep).join('/');
+  return `https://github.com/${ctx.owner}/${ctx.repo}/blob/main/${normalized}`;
+}
+
+/** Evidence line for an issue body: a clickable link to the committed screenshot. */
+function screenshotEvidence(ctx: RunContext, file: string): string {
+  return `Screenshot: [${file}](${repoBlobUrl(ctx, file)})`;
+}
+
 function extractExpected(planLine: string): string {
   const segments = planLine
     .split('|')
@@ -892,7 +911,7 @@ function testFailureOp(ctx: RunContext, failure: FailedTest): PublishOp {
   ];
   if (failure.expected) bodyLines.push(`EXPECT: ${failure.expected}`);
   if (failure.observed) bodyLines.push(`Observed: ${failure.observed}`);
-  if (failure.screenshot) bodyLines.push(`Screenshot: ${failure.screenshot}`);
+  if (failure.screenshot) bodyLines.push(screenshotEvidence(ctx, failure.screenshot));
   bodyLines.push(
     '',
     '---',
@@ -907,6 +926,7 @@ function testFailureOp(ctx: RunContext, failure: FailedTest): PublishOp {
     labelColors: { bug: 'd73a4a' },
     addToProject: ctx.board,
     issueType: 'Bug',
+    updateBody: true,
   };
 }
 
