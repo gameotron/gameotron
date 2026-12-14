@@ -95,7 +95,12 @@ The `setupProjectWithBoardViewAndTestType()` function performs:
 
 1. **Ensure project exists** — `ensureProjectExists(projectTitle)`
 2. **Ensure board view "board" exists and is at position 1** —
-   `ensureViewFirst(projectId, 'board', 'BOARD')`
+   `ensureViewFirst(projectId, 'board', 'BOARD')`. GitHub's Projects v2 schema
+   has no move/reorder mutation (`reorderProjectV2Views` was removed,
+   `create/updateProjectV2View` take no position), so the board is made
+   leftmost by deleting the views created before it — in practice the
+   auto-created "View 1". Deleting is guarded (a project keeps at least one
+   view) and failures only warn instead of aborting the setup.
 3. **Link repository to project with the board view** —
    `ensureRepositoryLinkedToProject(projectId, owner, repoName, boardViewId)`
 4. **Ensure native issue type "Test"** — `ensureIssueType(owner, repoName, 'Test', ...)`.

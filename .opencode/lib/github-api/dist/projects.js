@@ -25,6 +25,7 @@ exports.updateView = updateView;
 exports.reorderViews = reorderViews;
 exports.findViewByName = findViewByName;
 exports.ensureView = ensureView;
+exports.deleteView = deleteView;
 exports.ensureViewFirst = ensureViewFirst;
 exports.linkRepositoryToProject = linkRepositoryToProject;
 exports.getRepositoryIdByOwnerAndName = getRepositoryIdByOwnerAndName;
@@ -375,22 +376,35 @@ async function ensureField(projectId, name, dataType, singleSelectOptions) {
  */
 async function listItems(projectId) {
     return (0, client_js_1.withRetry)(async () => {
+        // Paginate: run boards grow past 100 items (concepts + testcases + bugs),
+        // and a single `items(first: 100)` page silently drops the rest, which made
+        // later status updates fail with "board item not found".
         const query = `
-      query($projectId: ID!) {
+      query($projectId: ID!, $cursor: String) {
         node(id: $projectId) {
           ... on ProjectV2 {
-            items(first: 100) {
+            items(first: 100, after: $cursor) {
               nodes {
                 ...ProjectItemFields
               }
+              pageInfo { hasNextPage endCursor }
             }
           }
         }
       }
       ${PROJECT_ITEM_FRAGMENT}
     `;
-        const data = await graphql(query, { projectId });
-        return (data.node?.items?.nodes || []).map(normalizeItem);
+        const collected = [];
+        let cursor = null;
+        for (let page = 0; page < 20; page++) {
+            const data = await graphql(query, { projectId, cursor });
+            const items = data.node?.items;
+            collected.push(...(items?.nodes || []));
+            if (!items?.pageInfo?.hasNextPage || !items.pageInfo.endCursor)
+                break;
+            cursor = items.pageInfo.endCursor;
+        }
+        return collected.map(normalizeItem);
     });
 }
 /**
@@ -605,9 +619,15 @@ const VIEW_FRAGMENT = `
     name
     layout
     number
-    visible
   }
 `;
+/**
+ * GitHub's ProjectV2ViewLayout enum uses *_LAYOUT values (BOARD_LAYOUT, ...)
+ * — normalize both the legacy 'BOARD' style and the new style to it.
+ */
+function toViewLayout(layout) {
+    return /_LAYOUT$/.test(layout) ? layout : `${layout}_LAYOUT`;
+}
 /**
  * List all views in a project
  */
@@ -640,15 +660,15 @@ async function createView(options) {
         const mutation = `
       mutation($projectId: ID!, $name: String!, $layout: ProjectV2ViewLayout!) {
         createProjectV2View(input: { projectId: $projectId, name: $name, layout: $layout }) {
-          view {
+          projectV2View {
             ...ProjectViewFields
           }
         }
       }
       ${VIEW_FRAGMENT}
     `;
-        const data = await graphql(mutation, { projectId, name, layout });
-        return data.createProjectV2View.view;
+        const data = await graphql(mutation, { projectId, name, layout: toViewLayout(layout) });
+        return data.createProjectV2View.projectV2View;
     });
 }
 /**
@@ -660,32 +680,32 @@ async function updateView(options) {
         const mutation = `
       mutation($projectId: ID!, $viewId: ID!, $name: String, $layout: ProjectV2ViewLayout) {
         updateProjectV2View(input: { projectId: $projectId, viewId: $viewId, name: $name, layout: $layout }) {
-          view {
+          projectV2View {
             ...ProjectViewFields
           }
         }
       }
       ${VIEW_FRAGMENT}
     `;
-        const data = await graphql(mutation, { projectId, viewId, name, layout });
-        return data.updateProjectV2View.view;
+        const data = await graphql(mutation, {
+            projectId,
+            viewId,
+            name,
+            layout: layout === undefined || layout === null ? undefined : toViewLayout(layout),
+        });
+        return data.updateProjectV2View.projectV2View;
     });
 }
 /**
  * Reorder views in a project
  */
 async function reorderViews(options) {
-    return (0, client_js_1.withRetry)(async () => {
-        const { projectId, viewIds } = options;
-        const mutation = `
-      mutation($projectId: ID!, $viewIds: [ID!]!) {
-        reorderProjectV2Views(input: { projectId: $projectId, viewIds: $viewIds }) {
-          clientMutationId
-        }
-      }
-    `;
-        await graphql(mutation, { projectId, viewIds });
-    });
+    // GitHub removed the `reorderProjectV2Views` mutation from the Projects v2
+    // schema and neither createProjectV2View nor updateProjectV2View accepts a
+    // position — view ordering can no longer be set via the API. Degrade
+    // gracefully instead of failing the whole setup.
+    void options;
+    console.warn('[GitHub API] WARNING: view reordering is not supported by the GitHub API anymore (reorderProjectV2Views removed) — keeping current order.');
 }
 /**
  * Find view by name
@@ -700,8 +720,8 @@ async function findViewByName(projectId, name) {
 async function ensureView(projectId, name, layout) {
     const existing = await findViewByName(projectId, name);
     if (existing) {
-        // Update layout if different
-        if (existing.layout !== layout) {
+        // Update layout if different (GitHub returns *_LAYOUT values)
+        if (toViewLayout(existing.layout) !== toViewLayout(layout)) {
             console.log(`[GitHub API] Updating view "${name}" layout to ${layout}...`);
             return updateView({ projectId, viewId: existing.id, layout });
         }
@@ -711,17 +731,49 @@ async function ensureView(projectId, name, layout) {
     return createView({ projectId, name, layout });
 }
 /**
+ * Delete a view from a project.
+ * There is no reorder/move mutation in the Projects v2 GraphQL schema, so
+ * deleting the views that precede the wanted one is the only API-legal way to
+ * make it the leftmost view. A project must keep at least one view.
+ */
+async function deleteView(viewId) {
+    return (0, client_js_1.withRetry)(async () => {
+        const mutation = `
+      mutation($viewId: ID!) {
+        deleteProjectV2View(input: { viewId: $viewId }) {
+          clientMutationId
+        }
+      }
+    `;
+        await graphql(mutation, { viewId });
+    });
+}
+/**
  * Ensure a view exists AND is at first position (move to front if needed)
  */
 async function ensureViewFirst(projectId, name, layout) {
     const view = await ensureView(projectId, name, layout);
-    // Get all views and check if our view is first
-    const views = await listViews(projectId);
-    if (views[0]?.id !== view.id) {
-        // Reorder: move our view to front
-        const newOrder = [view.id, ...views.filter(v => v.id !== view.id).map(v => v.id)];
-        console.log(`[GitHub API] Moving view "${name}" to first position...`);
-        await reorderViews({ projectId, viewIds: newOrder });
+    // GitHub has no move/reorder mutation: createProjectV2View and
+    // updateProjectV2View take no position, and reorderProjectV2Views was
+    // removed. Views are ordered by their creation `number`, so the only
+    // API-legal way to make `name` the leftmost view is to delete the views
+    // that were created before it (e.g. the auto-created "View 1").
+    const views = (await listViews(projectId)).slice().sort((a, b) => a.number - b.number);
+    const index = views.findIndex((v) => v.id === view.id);
+    if (index <= 0) {
+        return view;
+    }
+    const earlier = views.slice(0, index);
+    console.log(`[GitHub API] Moving view "${name}" to first position (no reorder API; removing ${earlier.length} earlier view(s): ${earlier.map((v) => v.name).join(', ')})...`);
+    for (const candidate of earlier) {
+        try {
+            await deleteView(candidate.id);
+            console.log(`[GitHub API] Deleted earlier view "${candidate.name}" (#${candidate.number}).`);
+        }
+        catch (error) {
+            console.warn(`[GitHub API] WARNING: could not delete earlier view "${candidate.name}" (#${candidate.number}); ` +
+                `"${name}" may not be leftmost: ${(0, client_js_1.formatError)(error)}`);
+        }
     }
     return view;
 }
@@ -733,15 +785,17 @@ async function ensureViewFirst(projectId, name, layout) {
  */
 async function linkRepositoryToProject(options) {
     return (0, client_js_1.withRetry)(async () => {
-        const { projectId, repositoryId, viewId } = options;
+        // GitHub replaced `addProjectV2Repository` with `linkProjectV2ToRepository`
+        // (which no longer takes a viewId).
+        const { projectId, repositoryId } = options;
         const mutation = `
-      mutation($projectId: ID!, $repositoryId: ID!, $viewId: ID) {
-        addProjectV2Repository(input: { projectId: $projectId, repositoryId: $repositoryId, viewId: $viewId }) {
-          projectV2Repository { id }
+      mutation($projectId: ID!, $repositoryId: ID!) {
+        linkProjectV2ToRepository(input: { projectId: $projectId, repositoryId: $repositoryId }) {
+          repository { id }
         }
       }
     `;
-        await graphql(mutation, { projectId, repositoryId, viewId });
+        await graphql(mutation, { projectId, repositoryId });
     });
 }
 /**

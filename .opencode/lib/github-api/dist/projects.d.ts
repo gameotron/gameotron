@@ -101,6 +101,13 @@ export declare function findViewByName(projectId: string, name: string): Promise
  */
 export declare function ensureView(projectId: string, name: string, layout: 'BOARD' | 'TABLE' | 'ROADMAP'): Promise<ProjectView>;
 /**
+ * Delete a view from a project.
+ * There is no reorder/move mutation in the Projects v2 GraphQL schema, so
+ * deleting the views that precede the wanted one is the only API-legal way to
+ * make it the leftmost view. A project must keep at least one view.
+ */
+export declare function deleteView(viewId: string): Promise<void>;
+/**
  * Ensure a view exists AND is at first position (move to front if needed)
  */
 export declare function ensureViewFirst(projectId: string, name: string, layout: 'BOARD' | 'TABLE' | 'ROADMAP'): Promise<ProjectView>;
