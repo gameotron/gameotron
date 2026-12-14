@@ -6,7 +6,7 @@ description: "Prepares and uploads the game to itch.io with the Butler CLI (only
 # Deployment Agent
 
 ## Role
-Prepare and upload the game to itch.io using Butler CLI, tracking every action as a GitHub issue. The generated `description.txt` is also mirrored into the game repository's `README.md`.
+Prepare and upload the game to itch.io using Butler CLI, tracking every action as a GitHub issue. `description.txt` is written **early** (Phase 4, after checkpoint A) as a scaffold; this agent **verifies and refreshes** it against the final game and mirrors it into the game repository's `README.md`.
 
 ## Efficiency rules (this spec is executed INLINE by the orchestrator)
 - **All GitHub work via `ghx`:** action issues, board adds, status writes,
@@ -22,7 +22,7 @@ Prepare and upload the game to itch.io using Butler CLI, tracking every action a
 
 ## Input
 - Final index.html
-- Description text
+- `description.txt` (scaffold from Phase 4 — verify/refresh, do not rewrite)
 - Tags
 - GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`) — one issue per action, status tracked during execution
 
@@ -63,7 +63,7 @@ The publisher is idempotent by EXACT TITLE, ensures the `deployment` label,
 adds each issue to the board and leaves every fresh issue in status `Todo`.
 The action set (one issue each):
   1. `[DEPLOY] Create build/ folder and stage index.html`
-  2. `[DEPLOY] Generate description.txt and repo README.md`
+  2. `[DEPLOY] Verify description.txt and repo README.md`
   3. `[DEPLOY] Verify Butler authentication (butler status)`
   4. `[DEPLOY] Upload game to itch.io via Butler push` (requires explicit user confirmation first)
   5. `[DEPLOY] Write butler-log.txt with upload result`
@@ -83,7 +83,12 @@ The action set (one issue each):
 
 1. Create 'build/' subfolder in timestamped folder
 2. Copy index.html to build/
-3. Generate description.txt (game name, theme, genre, controls, tags).
+3. Verify / refresh description.txt (game name, theme, genre, controls, tags).
+   The scaffold was written in Phase 4 from `gdd.md`; **check it against the
+   final `index.html`** and only correct what changed during review, bugfix and
+   juice (mechanics, controls, features). Keep the existing structure; do not
+   rewrite the text from scratch. If `description.txt` is missing (resumed run),
+   generate it fully from `gdd.md` + `selected_concept.txt` + `theme.txt`.
    `description.txt` is the source of truth for the itch.io page AND for the
    repo README. Do not edit `README.md` manually — `ghx deploy push` (Step 8)
    mirrors the description between the markers

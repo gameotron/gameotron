@@ -131,6 +131,24 @@ Phase 4: Concept Development [INLINE]
   all three drafts were already created by `board begin` during their phases
   and are reused by title prefix; their bodies are filled in and their status
   is left untouched.
+- **Description scaffold (early, status tracked per issue):** the game
+  description is the last content artifact if written at deployment — write it
+  here instead, where every fact is already fixed by the GDD.
+  1. `ghx board begin --run <runDir> --title "Game Description: <game title>"`
+     → ensures the draft issue exists and sets Status = `In Progress`
+  2. Write `description.txt` in the run folder from `gdd.md` +
+     `selected_concept.txt` + `theme.txt` (no new agent, no model-heavy pass):
+     title, theme, genre, 2–3 sentence pitch, controls (touch **and** mouse),
+     feature bullets, recommended tags. This is the itch.io page text and the
+     source for the repo README.
+  3. `ghx board finish --run <runDir> --title "Game Description: <game title>"`
+     → Status = `Done`
+  - Status updates are non-blocking. `description.txt` is **not** committed at
+    checkpoint A — `ghx deploy push` commits it and mirrors it into `README.md`.
+  - Phase 6 only **verifies and refreshes** it against the final `index.html`
+    (features added or dropped during review/bugfix/juice); it does not write
+    the description from scratch. If the file is missing (resumed run), the
+    deployment step generates it fully.
 
 Phase 5: Implementation
 - SUB: `code_agent` implements the game as a single index.html (touch + mouse)
@@ -190,6 +208,9 @@ Phase 6: Deployment [INLINE]
 - Follow `.opencode/agents/deployment_agent.md`: `ghx deploy issues --run <runDir>`
   opens one real issue per action; per-action status via
   `ghx board status --set "<action title>=<Status>"`
+- `description.txt` already exists from Phase 4: this phase **verifies and
+  refreshes** it against the final `index.html` instead of composing it from
+  scratch (only a missing file is generated fully)
 - `ghx deploy push --run <runDir>` commits build/index.html, description.txt,
   tags.txt, butler-log.txt AND syncs README.md from description.txt
 - Butler upload is **disabled by default**: the action issue is created but stays
@@ -335,12 +356,13 @@ summary) between steps, never file contents (context-hygiene rule):
 | gdd (inline) | `gdd.md` | `selected_concept.txt` + `concepts.txt` + `concepts_with_review.txt` |
 | audio (inline) | `audio_direction.txt` | `gdd.md` |
 | visual (inline) | `visual_direction.txt` | `gdd.md` |
+| description (inline, Phase 4 after checkpoint A) | `description.txt` (scaffold: title, theme, genre, pitch, controls, features, tags) | `gdd.md` + `selected_concept.txt` + `theme.txt` |
 | code_agent (sub) | `index.html` | `gdd.md` + `audio_direction.txt` + `visual_direction.txt` |
 | review_agent (sub) | `buglist_HHmmss.txt`, `_review_probe.cjs` (one reusable probe frame), `review_cases.txt`, `review_probe_summary.json` | `index.html` |
 | puppeteer_agent (sub) | `testcases.txt` (complete test plan, generated once in cycle 1 and reused; append-only new IDs), `runtime_errors_HHmmss.txt`, `test_report_HHmmss.txt`, `harness_summary_<label>.txt` + `screenshot_<HHmmss>_<n>.png` (one per FAIL) | `index.html` + `gdd.md` (spec = oracle; format in `puppeteer_agent.md`; every test is documented as one plan line) + requested viewports (default: `desktop`) |
 | bugfix_agent (sub, ≤10 Bugs je Aufruf) | fixed `index.html` (committed per fix) + appended buglist | `index.html` + `buglist_HHmmss.txt` + `test_failures.json` (+ Board-Status) |
 | juice (inline) | enhanced `index.html` + `juice_gaps.txt` + `juice_gaps.json` + `juice_report.txt` + `publish_summary_juice-plan.json` | `index.html` + `gdd.md` + `visual_direction.txt` + `audio_direction.txt` |
-| deployment (inline) | `build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`, `README.md` (synced) + `publish_summary_deploy-*.json` | `index.html` |
+| deployment (inline) | `build/index.html`, refreshed `description.txt`, `tags.txt`, `butler-log.txt`, `README.md` (synced) + `publish_summary_deploy-*.json` | `index.html` + `description.txt` (verify/refresh only) |
 | costs (inline) | `costs.txt` (requests, context, tokens, estimated cost, GitHub share) | OpenCode session DB (`sqlite3` in PATH) |
 
 ## Logging

@@ -427,8 +427,8 @@ exports.DEPLOY_ACTIONS = [
         'Copy the final juiced index.html into run folder build/ as the upload payload. Source: deployment_agent steps 1-2.',
     ],
     [
-        '[DEPLOY] Generate description.txt and repo README.md',
-        'itch.io page text (game name, theme, genre, controls, tech notes) plus the README mirror of description.txt. Source: deployment_agent step 3.',
+        '[DEPLOY] Verify description.txt and repo README.md',
+        'Verify the Phase-4 description.txt scaffold against the final index.html (refresh changed facts only; generate fully if missing) and mirror it into the README. Source: deployment_agent step 3.',
     ],
     [
         '[DEPLOY] Verify Butler authentication (butler status)',
