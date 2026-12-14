@@ -305,6 +305,28 @@ and every override visible and auditable instead of silent.
   (plus at most one targeted detail lookup). Debug the runner through the
   summary, not by inspecting logs turn after turn.
 
+### Harness location (where the runner lives)
+
+The test runner (`harness.js`) lives **in the run folder**
+`gameotron_output/<RUN_ID>/`, next to its counter file
+(`.harness_runs_cycle<n>.json`), its raw log and its summary.
+
+- **Not in `.opencode/`:** that folder holds agent specs (`.opencode/agents/`
+  = `.md` only) and the one deliberate code exception, the game-agnostic
+  `ghx` publisher (`.opencode/lib/github-api/`). The harness is generated,
+  run-specific test scaffolding — it knows this game's selectors, this run's
+  plan and this cycle's state — so it must not be versioned as shared
+  infrastructure.
+- **Not in an OS temp directory:** the runner must survive across cycles of the
+  same run (see "Reuse the harness") and must stay alongside its counter,
+  `test_report_HHmmss.txt` and `screenshot_*.png`; a temp folder is cleaned or
+  scattered between cycles, which is exactly what causes rewrite-from-scratch.
+- **Scoped to one run:** the harness is never carried over to the next run
+  (fresh `<RUN_ID>`, fresh counter, fresh plan). Reuse means *within* a run,
+  cycle 2/3 reuse the cycle-1 file.
+- The run folder is where checkpoints C/D already publish the test artifacts,
+  so a run-local runner adds no new publishing path and no new hygiene rule.
+
 ## Process
 1. Cycle 1 only: generate `testcases.txt` from `gdd.md` + `index.html` (sections STANDARD + GDD per the rules above), then run `ghx tests issues` (also after appending cases in a later cycle). Cycles 2+: reuse the existing plan, append missing cases only if the rules require it
 2. Set up headless browser with Puppeteer and verify the per-cycle harness counter (`.harness_runs_cycle<n>.json`); the harness refuses a 3rd start without `--force "<reason>"`. Mark the cases of this pass `In Progress` (`ghx tests status --all`, filtered run: `--set`) BEFORE the first harness start
