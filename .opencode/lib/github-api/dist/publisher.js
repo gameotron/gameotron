@@ -20,6 +20,7 @@ exports.runOps = runOps;
 const node_path_1 = __importDefault(require("node:path"));
 const node_fs_1 = __importDefault(require("node:fs"));
 const repos_js_1 = require("./repos.js");
+const binary_js_1 = require("./binary.js");
 const projects_js_1 = require("./projects.js");
 const issues_js_1 = require("./issues.js");
 const phase_js_1 = require("./phase.js");
@@ -237,7 +238,10 @@ async function executeOp(ctx, op, state) {
                     }
                     throw new Error(`source file not found: ${source}`);
                 }
-                content = node_fs_1.default.readFileSync(source, 'utf8');
+                // Binary sources (screenshots etc.) must be committed byte-exact:
+                // a UTF-8 read would corrupt them into replacement characters.
+                const raw = node_fs_1.default.readFileSync(source);
+                content = (0, binary_js_1.shouldCommitAsBinary)(op.path, raw) ? raw : raw.toString('utf8');
             }
             else if (typeof op.content === 'string') {
                 content = op.content;

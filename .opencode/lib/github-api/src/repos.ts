@@ -99,10 +99,12 @@ export async function getFileContents(repo: string, path: string, ref = 'main'):
     }
 
     // Decode base64 content
-    const content = Buffer.from(fileData.content, 'base64').toString('utf-8');
+    const base64 = (fileData.content || '').replace(/\s+/g, '');
+    const content = Buffer.from(base64, 'base64').toString('utf-8');
 
     return {
       content,
+      base64,
       sha: fileData.sha,
       size: fileData.size,
       encoding: fileData.encoding,
@@ -128,7 +130,10 @@ export async function createOrUpdateFile(options: CreateFileOptions): Promise<{ 
       repo,
       path,
       message,
-      content: Buffer.from(content, 'utf-8').toString('base64'),
+      // Bytes are committed byte-exact; only strings go through UTF-8.
+      content: Buffer.isBuffer(content)
+        ? content.toString('base64')
+        : Buffer.from(content, 'utf-8').toString('base64'),
       branch,
     };
 
@@ -153,13 +158,17 @@ export async function createOrUpdateFile(options: CreateFileOptions): Promise<{ 
 export async function commitFile(
   repo: string,
   path: string,
-  content: string,
+  content: string | Buffer,
   message: string
 ): Promise<{ created: boolean; sha: string; html_url: string }> {
   const existing = await getFileContents(repo, path);
 
   if (existing) {
-    if (existing.content === content) {
+    // Binaries compare byte-exact via base64; text compares as text.
+    const unchanged = Buffer.isBuffer(content)
+      ? existing.base64 === content.toString('base64')
+      : existing.content === content;
+    if (unchanged) {
       console.log(`[GitHub API] File ${path} unchanged, skipping`);
       return { created: false, sha: existing.sha, html_url: '' };
     }

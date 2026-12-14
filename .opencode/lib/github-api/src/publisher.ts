@@ -16,6 +16,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 import { ensureRepository, commitFile, getFileContents } from './repos.js';
+import { shouldCommitAsBinary } from './binary.js';
 import {
   ensureProjectExists,
   listProjects,
@@ -409,7 +410,7 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
 
     case 'file.commit': {
       const source = op.source ? ctx.resolveSource(op.source) : undefined;
-      let content: string;
+      let content: string | Buffer;
       if (source) {
         if (!fs.existsSync(source)) {
           if (op.optional) {
@@ -418,7 +419,10 @@ async function executeOp(ctx: PublisherContext, op: PublishOp, state: ExecuteSta
           }
           throw new Error(`source file not found: ${source}`);
         }
-        content = fs.readFileSync(source, 'utf8');
+        // Binary sources (screenshots etc.) must be committed byte-exact:
+        // a UTF-8 read would corrupt them into replacement characters.
+        const raw = fs.readFileSync(source);
+        content = shouldCommitAsBinary(op.path, raw) ? raw : raw.toString('utf8');
       } else if (typeof op.content === 'string') {
         content = op.content;
       } else {

@@ -35,7 +35,7 @@ export declare function createOrUpdateFile(options: CreateFileOptions): Promise<
 /**
  * Commit a file (idempotent: creates if not exists, updates if changed)
  */
-export declare function commitFile(repo: string, path: string, content: string, message: string): Promise<{
+export declare function commitFile(repo: string, path: string, content: string | Buffer, message: string): Promise<{
     created: boolean;
     sha: string;
     html_url: string;

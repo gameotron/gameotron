@@ -14,6 +14,9 @@ export interface Repository {
 }
 export interface FileContent {
     content: string;
+    /** Raw base64 payload as returned by the API (whitespace stripped) — used
+     *  for byte-exact idempotency checks of binary files. */
+    base64: string;
     sha: string;
     size: number;
     encoding: string;
@@ -22,7 +25,8 @@ export interface CreateFileOptions {
     owner: string;
     repo: string;
     path: string;
-    content: string;
+    /** Text is encoded as UTF-8; a Buffer is committed byte-exact (binary). */
+    content: string | Buffer;
     message: string;
     branch?: string;
     sha?: string;
@@ -172,7 +176,7 @@ export interface ProjectView {
     name: string;
     layout: string;
     number: number;
-    visible: boolean;
+    visible?: boolean;
 }
 export interface CreateViewOptions {
     projectId: string;

@@ -60,7 +60,7 @@ Relative `source` paths resolve against the queue file's directory.
 | Op | Fields | Behavior |
 |---|---|---|
 | `repo.ensure` | `repo`, `private?`, `autoInit?` | Create the repo if missing. |
-| `file.commit` | `repo`, `path`, `source?` \| `content?`, `message`, `optional?` | Commit from disk; unchanged content is skipped. |
+| `file.commit` | `repo`, `path`, `source?` \| `content?`, `message`, `optional?` | Commit from disk; unchanged content is skipped. Binary sources (PNG screenshots, fonts, media) are detected by extension/byte sniff and committed byte-exact as base64 — never through a UTF-8 round trip. |
 | `readme.sync` | `repo`, `source`, `message?`, `markers?` | Replace the block between the GAMEOTRON markers, keep the rest. |
 | `project.ensure` | `title` | Create/reuse the Projects v2 board. |
 | `project.field.ensure` | `project`, `name`, `dataType`, `options?` | Create/reuse a field (NUMBER, TEXT, DATE, SINGLE_SELECT). |
