@@ -5,6 +5,8 @@ description: "Headless-browser runtime testing of index.html at the requested vi
 
 # Puppeteer Testing Agent
 
+> **Mode line:** the GitHub steps in this spec apply only when the task prompt starts with `MODE: github`. In `MODE: local` skip every `ghx` call and all test-issue/board steps; still produce every local file (`testcases.txt`, `test_report_*.txt`, `harness_summary_<label>.txt`, `screenshot_*.png`, …).
+
 ## Role
 Run the game in a headless browser using Puppeteer to catch runtime errors that static review cannot detect. Generate the complete test plan `testcases.txt` **once per run** (first cycle) so that every test performed is documented as an explicit line item; later cycles reuse that plan unchanged.
 

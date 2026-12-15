@@ -38,6 +38,16 @@ failed op, exit 1), `--summary <path>`, `--label <name>`.
 Exit codes: `0` = executed (per-op failures are reported, publishing is
 additive), `1` = strict failure or failed preflight, `2` = input/config error.
 
+## Local mode guard
+
+A local-mode run (`gameotron`, `MODE: local`) writes `mode.txt` containing
+`local` into its run folder. While that file is present, `ghx` skips every
+GitHub-touching command (`preflight`, `publish`, `juice`, `deploy`, `commit`,
+`board`, `tests issues`, `tests status`, `run --queue`) with a
+`local mode — skipped (no GitHub call)` line and exit code `0` — no client is
+created and no request is sent. The offline helpers `tests failures` and
+`costs` keep working normally. GitHub-mode runs never write `mode.txt`.
+
 ## Queue format
 
 ```json

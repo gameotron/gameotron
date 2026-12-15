@@ -27,6 +27,11 @@
 //
 // Global flags: --dry-run  --strict  --summary <path>  --label <name>
 // costs flags:  --session <id>  --since <epoch-ms|ISO>  --db <opencode.db>
+//
+// Local mode guard: when the run folder contains `mode.txt` with `local`
+// (written by the local orchestrator `gameotron`), every GitHub-touching
+// command exits 0 with a "local mode — skipped" line and makes NO API call.
+// Only the offline helpers `tests failures` and `costs` keep running.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,6 +90,19 @@ function requireRun(flags) {
   const runDir = path.resolve(flags.run);
   if (!fs.existsSync(runDir)) fail(`run folder not found: ${runDir}`);
   return runDir;
+}
+
+function isLocalMode(runDir) {
+  try {
+    return fs.readFileSync(path.join(runDir, 'mode.txt'), 'utf8').trim().toLowerCase() === 'local';
+  } catch {
+    return false;
+  }
+}
+
+function skipLocal(label) {
+  console.log(`[ghx] ${label}: local mode — skipped (no GitHub call)`);
+  return 0;
 }
 
 function summaryPath(runDir, label, flags) {
@@ -159,6 +177,7 @@ async function execute({ label, runDir, ops, flags, reportTitle, reportFile, rep
 }
 
 async function commandPreflight(runDir, flags) {
+  if (isLocalMode(runDir)) return skipLocal('preflight');
   const phase = await loadPhase();
   const ctx = phase.deriveRun(runDir);
   if (flags.dryRun) {
@@ -259,6 +278,7 @@ async function main() {
     const ops = Array.isArray(raw) ? raw : raw.ops;
     if (!Array.isArray(ops)) fail('queue must be an array or { "ops": [...] }');
     const baseDir = path.dirname(queueFile);
+    if (isLocalMode(baseDir)) return skipLocal('run');
     const label = flags.label || path.basename(queueFile, '.json');
     const publisher = await loadPublisher();
     if (flags.dryRun) {
@@ -278,6 +298,11 @@ async function main() {
   }
 
   const runDir = requireRun(flags);
+  const offline = command === 'tests' && sub === 'failures';
+  const githubCommand = ['preflight', 'run', 'publish', 'juice', 'deploy', 'commit', 'board', 'tests'].includes(command);
+  if (githubCommand && !offline && isLocalMode(runDir)) {
+    return skipLocal([command, sub].filter((part) => part && !part.startsWith('-')).join(' '));
+  }
   const ctx = phase.deriveRun(runDir);
 
   if (command === 'publish' && sub === 'concepts') {

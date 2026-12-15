@@ -8,8 +8,9 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 
 ```
 .opencode/agents/
-├── gameotron.md      ← Orchestrator (primary, outputs to timestamped/)
-├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + API reachability (gates the pipeline)
+├── gameotron.md            ← Orchestrator, LOCAL mode (primary): NO GitHub, everything stays in gameotron_output/<RUN_ID>/
+├── gameotron-github.md     ← Orchestrator, GITHUB mode (primary): repo, board, issues, commits, checkpoints
+├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + API reachability (gates the pipeline; GitHub mode only)
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation
 ├── projects_agent.md       ← Publishes concepts.txt as GitHub Projects draft issues
@@ -26,6 +27,18 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 ├── juice_agent.md          ← Game feel & polish (particles, screenshake, hit-stop, transitions)
 ├── deployment_agent.md     ← itch.io upload via Butler
 ```
+
+```
+.opencode/specs/
+└── gameotron-pipeline.md   ← shared pipeline specification for BOTH primary agents (phases tagged [both] / [github] / [local])
+```
+
+The two primary entry agents are thin role files that read
+`.opencode/specs/gameotron-pipeline.md` once at run start. Mode is chosen by the
+agent name: `gameotron` = local (no GitHub login, no API calls; writes
+`mode.txt` = `local` into the run folder, which makes `ghx` skip every
+GitHub-touching command), `gameotron-github` = full GitHub pipeline. Subagent
+task prompts always start with `MODE: local` or `MODE: github`.
 
 ```
 .opencode/lib/
@@ -45,27 +58,39 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
     └── dist/                ← Compiled output (committed)
 ```
 
-- **Execution model (efficiency round, top5 measures)** — only four phases still spawn subagents: `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (bugfix max. 10 bugs per invocation). Preflight, theme, ideation, expert review, evaluation, publishing (projects/artifacts), audio, visual, juice and deployment run **inline in the orchestrator** following the respective `.opencode/agents/<name>.md` as spec book; artifact publishing happens only at checkpoints A–E (plus one `ghx commit index.html` per completed bugfix, see `gameotron.md`), and data is handed over as file paths + short summaries (never pasted contents). Full rationale with measurements: `top5_massnahmen.txt` (kept outside the repo)
+- **Execution model (efficiency round, top5 measures)** — only four phases still spawn subagents: `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (bugfix max. 10 bugs per invocation). Preflight, theme, ideation, expert review, evaluation, publishing (projects/artifacts), audio, visual, juice and deployment run **inline in the orchestrator** following the respective `.opencode/agents/<name>.md` as spec book; artifact publishing happens only at checkpoints A–E (plus one `ghx commit index.html` per completed bugfix, see `.opencode/specs/gameotron-pipeline.md`), and data is handed over as file paths + short summaries (never pasted contents). Full rationale with measurements: `top5_massnahmen.txt` (kept outside the repo)
 - **GitHub boundary (V1+V3)** — `opencode.jsonc` no longer registers MCP servers. ALL GitHub operations go through one CLI: `node .opencode/lib/github-api/ghx.mjs <command> --run <runDir>`. Agents never import `@octokit/*` or the shared client and never call the API inline. Content phases only write local files (+ `juice_gaps.json`); the publisher resolves every ID, batches the calls, is idempotent and writes `publish_summary_<label>.json` plus the phase report. The declarative op queue (`{ "ops": [...] }`) is the escape hatch (`ghx run --queue <file>`), e.g. for one-off commits. At the end of every run `ghx costs` writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share) from the OpenCode session DB. Command/op reference: `.opencode/lib/github-api/README.md`
 - **No `opencode.json` for agents** — agents are invoked by name by the orchestrator, not auto-registered. `opencode.jsonc` in the repo root is minimal (no MCP config, no secrets).
 - **Node.js for the publisher** — `.opencode/.gitignore` blocks `node_modules`, `package.json`, `package-lock.json`, `bun.lock` in the repo root. Node.js is a build-time prerequisite for the publisher (`.opencode/lib/github-api`, `tsc`) and a runtime prerequisite for `ghx` and Puppeteer — see `.opencode/lib/github-api/README.md`
-- **`trijam_gamedev.md` is a legacy orchestrator**, moved to `docs/legacy/trijam_gamedev.md` (no longer registered as an agent). Use `gameotron.md` (primary). Individual `.opencode/agents/*.md` files are authoritative.
+- **`trijam_gamedev.md` is a legacy orchestrator**, moved to `docs/legacy/trijam_gamedev.md` (no longer registered as an agent). Use `gameotron` (local) or `gameotron-github` (GitHub) as primary. Individual `.opencode/agents/*.md` files are authoritative.
 
 ## Usage
 
 ```
-Use gameotron
+Use gameotron-github                 # full pipeline with GitHub (repo, board, issues, commits)
+Use gameotron-github with theme: Space Potato
+Use gameotron                        # LOCAL only — no GitHub login, no API calls
 Use gameotron with theme: Space Potato
 Use gameotron with full controls
-Use gameotron with theme: Cyber Pumpkin with full controls
+Use gameotron-github with theme: Cyber Pumpkin with full controls
 Create game with theme: One Way Ticket
-Use gameotron with approval_override
+Use gameotron-github with approval_override
 ```
 
 `approval_override` is the only way to enable the optional user approval gate
-(default is NO approval — see "Pipeline order").
+(default is NO approval — see "Pipeline order"). Extra request options (theme
+override, full controls, viewports, approval_override) work the same in both
+modes.
 
 ## Pipeline order (never deviate)
+
+The table describes `MODE: github` (`gameotron-github`). In `MODE: local`
+(`gameotron`) every GitHub step is skipped: no preflight/repo/board, no
+publishing/issues/commits/checkpoints (Phase 0 writes `mode.txt` = `local`, the
+run is logged with `MODE: local`), all artifacts stay in
+`gameotron_output/<RUN_ID>/`, and Phase 6 only prepares the deployment files
+(`build/index.html`, verified `description.txt`, `tags.txt`, `butler-log.txt`)
+locally. Exact per-phase rules: `.opencode/specs/gameotron-pipeline.md`.
 
 | Phase | Tasks | Notes |
 |-------|-------|-------|
@@ -79,7 +104,7 @@ Use gameotron with approval_override
 | 6. Deployment | `deployment_agent` | `ghx deploy issues` opens action issues, `ghx deploy push` commits artifacts + syncs README; Butler upload is **disabled by default** (issue stays `Todo`); only runs on explicit user confirmation in current session |
 | 7. Wrap-up | — | `ghx costs` writes `costs.txt` (requests, context, tokens, estimated cost, GitHub share) from the OpenCode session DB; run it even when phases failed |
 
-Execute **one agent task at a time** (exception: `review_agent` + `puppeteer_agent` run in parallel). Most tasks execute **inline in the orchestrator** — only `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (≤ 10 bugs per call) are spawned as subagents; artifact publishing happens only at checkpoints A–E (`gameotron.md`), except one `ghx commit index.html` per completed bugfix followed by that issue's `Done`. The user approval gate after concept review is **optional**: it only runs when the request contains `approval_override` (default = no approval).
+Execute **one agent task at a time** (exception: `review_agent` + `puppeteer_agent` run in parallel). Most tasks execute **inline in the orchestrator** — only `code_agent`, `review_agent`, `puppeteer_agent`, `bugfix_agent` (≤ 10 bugs per call) are spawned as subagents; artifact publishing happens only at checkpoints A–E (`.opencode/specs/gameotron-pipeline.md`), except one `ghx commit index.html` per completed bugfix followed by that issue's `Done`. The user approval gate after concept review is **optional**: it only runs when the request contains `approval_override` (default = no approval).
 
 ## Game requirements
 
@@ -99,7 +124,7 @@ Execute **one agent task at a time** (exception: `review_agent` + `puppeteer_age
 
 ## Operational detail lives elsewhere
 
-- Retry policy, data flow, theme discovery/override, logging and common pitfalls: `.opencode/agents/gameotron.md` (orchestrator document)
+- Retry policy, data flow, theme discovery/override, logging and common pitfalls: `.opencode/specs/gameotron-pipeline.md` (shared orchestrator specification)
 - Per-agent rules and gotchas: the respective `.opencode/agents/<agent>.md` file — each agent file is authoritative for its own behavior
 - Run naming scheme (repo/board): `projects_agent.md` → „Run naming scheme"
 - GitHub publisher / CLI: `.opencode/lib/github-api/` — `ghx.mjs` + deterministic queue engine

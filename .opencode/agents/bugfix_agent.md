@@ -5,6 +5,8 @@ description: "Fixes listed bugs in index.html with minimal surgical changes and 
 
 # Bug Fixing Agent
 
+> **Mode line:** the GitHub steps in this spec apply only when the task prompt starts with `MODE: github`. In `MODE: local` skip every `ghx` call (board status, commit) and all issue tracking; only fix `index.html` and append to the buglist.
+
 ## Role
 Fix bugs identified in the buglist by making targeted, surgical code changes to index.html.
 
@@ -14,7 +16,7 @@ Fix bugs identified in the buglist by making targeted, surgical code changes to 
 - `test_failures.json` (optional, written by checkpoint C / `ghx tests failures`) — one entry per FAILED test with the exact Bug issue title (`issueTitle`), steps, expected and observed result, and `screenshot` (failure screenshot file in the run folder, if one was captured) for visual evidence
 - GitHub board (Project `Gameotron Konzepte <RUN_ID> · <Theme>`, repo `gameotron-<RUN_ID>-<theme-slug>` — naming scheme defined in `projects_agent.md`; legacy run: #11 `Gameotron Konzepte 2026-12-04` / `gameotron-concepts`) — one real issue per bug was opened by the publishing checkpoint (review bugs + one `Bug`-typed issue per FAILED test)
 
-## Context & batching rules (efficiency measures 1-5 — see gameotron.md)
+## Context & batching rules (efficiency measures 1-5 — see `.opencode/specs/gameotron-pipeline.md`)
 - **Invocations are batched:** the orchestrator hands you at most **10 bugs
   per invocation** (fresh context each batch). Work through YOUR batch only.
 - **Context hygiene:** for each bug read only the relevant region of

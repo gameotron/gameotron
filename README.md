@@ -121,10 +121,22 @@ Once testing is complete, deployment assets and deliverables are prepared. The g
 
 ## Workflow
 
-GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with a polish pass in 5.5):
+GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with a polish pass in 5.5).
+It runs in two modes, chosen by the entry agent:
+
+| Entry agent | Mode | GitHub |
+|---|---|---|
+| `gameotron-github` | `MODE: github` | full pipeline: repo, project board, issues, commits, checkpoints |
+| `gameotron` | `MODE: local` | **none**: no login, no `GITHUB_PAT`/`GITHUB_OWNER`, no API calls; everything stays in `gameotron_output/<RUN_ID>/` |
+
+Both entry agents are thin role files that share one pipeline specification
+(`.opencode/specs/gameotron-pipeline.md`); the orchestrator logs the mode at run
+start. In local mode a `mode.txt` marker in the run folder makes `ghx` refuse
+every GitHub-touching command (`local mode — skipped`, exit 0, no API call).
 
 ### Phase 0: Preflight
 
+* **GitHub mode only** — skipped completely in local mode
 * `github_setup_agent` verifies `GITHUB_PAT` / `GITHUB_OWNER` and GitHub API (REST + GraphQL) reachability with live read-only probes
 * Any failure stops the whole pipeline with fix instructions — nothing runs on a broken setup
 * Setup guide: **[docs/setup-github.md](docs/setup-github.md)**
@@ -168,8 +180,8 @@ GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with 
 
 ### Phase 6: Deployment
 
-* Prepare release artifacts (`build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`)
-* Push artifacts to the game repo + sync README.md (`ghx deploy push`)
+* Prepare release artifacts (`build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`) — always, in both modes
+* GitHub mode only: push artifacts to the game repo + sync README.md (`ghx deploy push`)
 * Butler upload to itch.io is **disabled by default** — the action issue is created but stays `Todo`. A hint is printed after deployment: `Butler upload is ready. Set BUTLER_API_KEY and run manually, or confirm to run now.`
 * Only runs Butler push if the user explicitly confirms in the current session
 
@@ -214,7 +226,7 @@ Follow these steps to set up and run GAMEOTRON in OpenCode:
 | **OpenCode V2** | running the agents (V2 config schema + agent frontmatter) |
 | **Node.js 20+** | building the shared GitHub API client (`.opencode/lib/github-api`) and Puppeteer |
 | **Git** | cloning this repository |
-| **GitHub account + classic PAT** (`repo`, `project` scopes) | Phase 0 preflight and all publishing phases |
+| **GitHub account + classic PAT** (`repo`, `project` scopes) | GitHub mode (`gameotron-github`) only: Phase 0 preflight and all publishing phases — not needed for local mode (`gameotron`) |
 | Puppeteer / Chromium *(optional)* | Phase 5 runtime testing — else testing is skipped |
 | Butler CLI *(optional)* | Phase 6 deployment — else upload is skipped |
 
@@ -230,7 +242,7 @@ cd gameotron
 ### 3. Configure GitHub credentials
 
 Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
-`GITHUB_OWNER`, build the shared API client (`npm run build` in `.opencode/lib/github-api`). Phase 0 fails without this.
+`GITHUB_OWNER`, build the shared API client (`npm run build` in `.opencode/lib/github-api`). GitHub mode fails Phase 0 without this; local mode (`gameotron`) needs none of it.
 
 ### 4. Add the Project to OpenCode
 
@@ -246,10 +258,11 @@ Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
 ### 6. Run GAMEOTRON
 
 1. Inside the session, choose any capable AI model (no particular provider is required).
-2. In the chat/input prompt, type the following command to activate the orchestrator:
+2. In the chat/input prompt, type the following command to activate the orchestrator
+   (`gameotron-github` for GitHub mode, `gameotron` for local mode):
 
    ```text
-   use @gameotron
+   use @gameotron-github
    ```
 
    for more information see section **Usage**
@@ -259,14 +272,22 @@ Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
 ## Usage
 
 ```text
-use @gameotron
-Use gameotron
+Use gameotron-github                                     # full pipeline WITH GitHub
+Use gameotron-github with theme: Space Potato
+Use gameotron-github with full controls
+Use gameotron-github with theme: Cyber Pumpkin with full controls
+Use gameotron-github with approval_override
+Use gameotron                                            # LOCAL only — no GitHub login/API calls
 Use gameotron with theme: Space Potato
-Use gameotron with full controls
-Use gameotron with theme: Cyber Pumpkin with full controls
 Create game with theme: One Way Ticket
-use @gameotron with approval_override
 ```
+
+* **Modes:** `gameotron-github` publishes to GitHub (repo, board, issues, commits,
+  checkpoints). `gameotron` runs the same pipeline without any GitHub contact —
+  no preflight, no credentials, no API calls; all artifacts (including
+  `testcases.txt`, `test_report_*.txt`, `buglist_*.txt`, failure screenshots,
+  `build/index.html`, `description.txt`, `tags.txt`, `costs.txt`) stay in
+  `gameotron_output/<RUN_ID>/`.
 
 * **Theme override** — syntax `"with theme: X"`, `"theme: X"`, or
   `"Create game with theme: X"`: skips theme discovery and passes the theme

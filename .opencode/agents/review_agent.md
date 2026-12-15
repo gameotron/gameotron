@@ -5,6 +5,8 @@ description: "Static code review of index.html; produces a timestamped, severity
 
 # Code Review Agent
 
+> **Mode line:** the GitHub steps in this spec apply only when the task prompt starts with `MODE: github`. In `MODE: local` skip every `ghx` call and all test-issue/board steps; still produce `buglist_HHmmss.txt`, `review_cases.txt`, `_review_probe.cjs` and `review_probe_summary.json` locally.
+
 ## Role
 Perform static code review, identify bugs, and generate timestamped buglist files from game code.
 
