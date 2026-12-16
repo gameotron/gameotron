@@ -100,16 +100,29 @@ Features include:
 
 Every generated game goes through validation cycles that include:
 
-* Static code review
-* Runtime testing
-* Automated bug fixing
+* Static code review (`review_agent`)
+* Runtime testing (`puppeteer_agent`, headless)
+* Automated bug fixing (`bugfix_agent`)
 
-Testing is fully documented: before each test pass the test agent generates
-`testcases.txt` — the complete test plan (built-in checks as `STANDARD` section,
-everything the GDD requires as `GDD` section) — executes every line, and records
-a PASS/FAIL/BLOCKED result per line in the test report. The plan and the report
-are pushed to the run's repository, so the full test coverage of a run is
-always inspectable. Format details: `puppeteer_agent.md`.
+Runtime testing is fully documented: `testcases.txt` is generated once at the
+start of the first cycle (built-in checks as `STANDARD` section, everything the
+GDD requires as `GDD` section; format in `puppeteer_agent.md`) and executed in
+full in every cycle. The agent records one `PASS`/`FAIL`/`BLOCKED`/`SKIPPED`
+result per line in `test_report_HHmmss.txt` and writes runtime errors to
+`runtime_errors_HHmmss.txt`. For every `FAIL` case the headless harness captures
+a failure screenshot `screenshot_<HHmmss>_<n>.png` in the same run (no extra
+browser run; a failed capture never changes the verdict).
+
+In GitHub mode the test plan and reports are pushed to the run's repository
+(checkpoint C) and tracked on the project board: one issue per testcase (type
+`Test`, or built-in `Task` with title prefix `Test - ` and label `test` when the
+PAT cannot create native issue types) moves `In Progress` → `Done` (PASS/
+SKIPPED) or `Todo` (FAIL/BLOCKED), and every failed test opens a `Bug`-typed
+issue (`Bug: Test <n>: <steps>`, label `bug`, body linking the screenshot).
+`bugfix_agent` fixes one bug at a time: sets its issue `In Progress`, then
+commits `index.html` (`ghx commit index.html --message ...`) and sets the issue
+`Done` immediately after the fix. In local mode the same files stay in
+`gameotron_output/<RUN_ID>/` and no issues or commits are created.
 
 The process repeats until major issues are resolved or review limits are reached.
 
@@ -121,7 +134,7 @@ Once testing is complete, deployment assets and deliverables are prepared. The g
 
 ## Workflow
 
-GAMEOTRON follows an eight-step pipeline (Phase 0 preflight + Phases 1–7 with a polish pass in 5.5).
+GAMEOTRON follows an eight-step pipeline (Phase 0 preflight/setup in GitHub mode + Phases 1–7 with a polish pass in 5.5).
 It runs in two modes, chosen by the entry agent:
 
 | Entry agent | Mode | GitHub |
@@ -139,7 +152,7 @@ every GitHub-touching command (`local mode — skipped`, exit 0, no API call).
 * **GitHub mode only** — skipped completely in local mode
 * `github_setup_agent` verifies `GITHUB_PAT` / `GITHUB_OWNER` and GitHub API (REST + GraphQL) reachability with live read-only probes
 * Any failure stops the whole pipeline with fix instructions — nothing runs on a broken setup
-* Setup guide: **[docs/setup-github.md](docs/setup-github.md)**
+* Setup steps: see **Getting Started → 3. Configure GitHub credentials**
 
 ### Phase 1: Discovery
 
@@ -161,16 +174,15 @@ every GitHub-touching command (`local mode — skipped`, exit 0, no API call).
 
 ### Phase 4: Concept Development
 
-* Define visual direction
-* Define audio direction
-* (Both agents run in parallel)
+* Define audio direction (`audio_direction.txt`)
+* Define visual direction (`visual_direction.txt`)
+* Write the early `description.txt` scaffold from the GDD + selected concept + theme
 
 ### Phase 5: Implementation
 
 * Generate playable browser game
-* Review code
-* Run automated testing
-* Fix issues
+* Review code (`review_agent`) and run automated testing (`puppeteer_agent`) in parallel; FAIL cases get failure screenshots
+* Fix issues one bug/testcase issue at a time (GitHub mode: `In Progress` → fix → `ghx commit index.html` → `Done`)
 * Loop until no CRITICAL/HIGH/MEDIUM issues remain or 3 cycles are reached
 
 ### Phase 5.5: Polish
@@ -180,33 +192,29 @@ every GitHub-touching command (`local mode — skipped`, exit 0, no API call).
 
 ### Phase 6: Deployment
 
-* Prepare release artifacts (`build/index.html`, `description.txt`, `tags.txt`, `butler-log.txt`) — always, in both modes
+* Prepare release artifacts (`build/index.html`, refreshed `description.txt`, `tags.txt`, `butler-log.txt`) — always, in both modes
 * GitHub mode only: push artifacts to the game repo + sync README.md (`ghx deploy push`)
-* Butler upload to itch.io is **disabled by default** — the action issue is created but stays `Todo`. A hint is printed after deployment: `Butler upload is ready. Set BUTLER_API_KEY and run manually, or confirm to run now.`
+* Butler upload to itch.io is **disabled by default** — a hint is printed after deployment: `Butler upload is ready. Set BUTLER_API_KEY and run manually, or confirm to run now.` (GitHub mode: the `[DEPLOY]` action issue is created but stays `Todo`; local mode has no issue.)
 * Only runs Butler push if the user explicitly confirms in the current session
 
 ### Phase 7: Wrap-up
 
 * `ghx costs` writes `costs.txt` with requests, billed context, token usage,
-  estimated cost and the GitHub share of the run (from the OpenCode session DB)
+  estimated cost and the GitHub share of the run (from the OpenCode session DB;
+  offline, works in both modes)
 
 ---
 
 ## Documentation
 
-All setup details live in separate files under [`docs/`](docs/):
+Setup steps live inline in **Getting Started** below. Technical references:
 
-| Guide | Contents |
+| Document | Contents |
 |---|---|
-| [docs/setup.md](docs/setup.md) | **Start here** — prerequisites (OpenCode V2, Node.js, Git), install, first run, troubleshooting |
-| [docs/setup-github.md](docs/setup-github.md) | `GITHUB_PAT` + `GITHUB_OWNER`, build API client, error table |
-| [docs/setup-testing.md](docs/setup-testing.md) | Puppeteer / headless Chromium for Phase 5 |
-| [docs/setup-deployment.md](docs/setup-deployment.md) | Butler CLI, itch.io API key, custom `BUTLER_PATH` |
-| [docs/legacy/](docs/legacy/) | the superseded `trijam_gamedev` orchestrator (reference only) |
-| [docs/de/](docs/de/) | original German versions of the setup guide and the GitHub Projects specification |
-
-Documentation language: **English** for everything you need to run the system.
-The original German documents are kept unchanged for reference under `docs/de/`.
+| [`.opencode/specs/gameotron-pipeline.md`](.opencode/specs/gameotron-pipeline.md) | Shared pipeline specification for both modes (Phases 0–7, retry policy, data flow, logging) |
+| [`.opencode/agents/`](.opencode/agents/) | Entry agents (`gameotron.md` local, `gameotron-github.md` GitHub) and per-agent specs |
+| [`.opencode/lib/github-api/README.md`](.opencode/lib/github-api/README.md) | `ghx` CLI, op reference, test/bug issue tracking, local-mode guard |
+| [`AGENTS.md`](AGENTS.md) | Repository overview for contributors and agents |
 
 Note: the boards and draft issues created by the agents use German title
 prefixes (`Konzept NN:`, `Ausgewähltes Konzept:`, `Gameotron Konzepte …`,
@@ -224,13 +232,15 @@ Follow these steps to set up and run GAMEOTRON in OpenCode:
 | Requirement | Needed for |
 |---|---|
 | **OpenCode V2** | running the agents (V2 config schema + agent frontmatter) |
-| **Node.js 20+** | building the shared GitHub API client (`.opencode/lib/github-api`) and Puppeteer |
+| **Node.js 18+** (20 LTS recommended) | `ghx`, the shared GitHub API client (`.opencode/lib/github-api`) and Puppeteer |
 | **Git** | cloning this repository |
 | **GitHub account + classic PAT** (`repo`, `project` scopes) | GitHub mode (`gameotron-github`) only: Phase 0 preflight and all publishing phases — not needed for local mode (`gameotron`) |
 | Puppeteer / Chromium *(optional)* | Phase 5 runtime testing — else testing is skipped |
 | Butler CLI *(optional)* | Phase 6 deployment — else upload is skipped |
 
-Details: **[docs/setup.md](docs/setup.md)**
+The documented commands assume **Windows + PowerShell** (macOS/Linux: use
+`export VAR=...` instead of `[Environment]::SetEnvironmentVariable`). PowerShell
+does not support `&&` — chain with `; cmd1; if ($?) { cmd2 }`.
 
 ### 2. Clone the Repository
 
@@ -239,23 +249,87 @@ git clone https://github.com/gameotron/gameotron.git
 cd gameotron
 ```
 
-### 3. Configure GitHub credentials
+### 3. Configure GitHub credentials (GitHub mode only)
 
-Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
-`GITHUB_OWNER`, build the shared API client (`npm run build` in `.opencode/lib/github-api`). GitHub mode fails Phase 0 without this; local mode (`gameotron`) needs none of it.
+Local mode (`gameotron`) needs no GitHub account, token or build — skip to
+step 4.
 
-### 4. Add the Project to OpenCode
+1. `GITHUB_OWNER` is your GitHub login (the `<login>` in
+   `https://github.com/<login>`).
+2. Create a **classic** Personal Access Token: GitHub → **Settings** →
+   **Developer settings** → **Personal access tokens** → **Tokens (classic)** →
+   **Generate new token (classic)**. Scopes: `repo` and `project` only
+   (fine-grained tokens do not reliably support the Projects v2 draft-issue
+   mutations). Copy the token (`ghp_…`), shown once.
+3. Store both as **user** environment variables (never in the repo, a file or
+   chat):
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('GITHUB_PAT', '<YOUR_TOKEN>', 'User')
+   [Environment]::SetEnvironmentVariable('GITHUB_OWNER', '<YOUR_LOGIN>', 'User')
+   ```
+
+   macOS/Linux: add `export GITHUB_PAT=...` and `export GITHUB_OWNER=...` to
+   `~/.zshrc` or `~/.bashrc`.
+4. Build the shared API client (`dist/` is committed; rebuild after source
+   changes):
+
+   ```powershell
+   cd .opencode/lib/github-api
+   npm install
+   npm run build
+   ```
+
+5. Open a **new** terminal / restart OpenCode so the environment variables are
+   visible, then verify them (`$env:GITHUB_PAT`, `$env:GITHUB_OWNER`). Phase 0
+   runs the same preflight checks on every GitHub-mode run and stops with fix
+   instructions on any failure.
+
+### 4. Optional tooling: Puppeteer & Butler
+
+**Puppeteer (Phase 5 runtime testing)** — install it in a separate tooling
+directory outside the repo (this repository ignores `package.json` /
+`node_modules`):
+
+```powershell
+$dir = "$env:USERPROFILE\.opencode\tools\puppeteer"
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Set-Location $dir
+npm init -y
+npm install puppeteer
+node -e "require('puppeteer').launch({headless:true}).then(async b=>{console.log('OK', await b.version());await b.close();})"
+```
+
+If Chrome or Edge is already installed, Puppeteer can launch that browser via
+`executablePath` instead of downloading Chrome for Testing. Tests default to
+the desktop viewport (1920×1080 and 800×600); tablet/mobile run only when
+explicitly requested at run start.
+
+**Butler (Phase 6 itch.io upload)** — download the Butler binary for your
+platform from <https://itch.io/docs/butler/>, extract it to the workspace root
+(e.g. `butler-windows-amd64/butler.exe`, kept untracked) or set `BUTLER_PATH`.
+Create an itch.io API key (Settings → API keys → enable *Upload*) and store it:
+
+```powershell
+[Environment]::SetEnvironmentVariable('BUTLER_API_KEY', '<YOUR_KEY>', 'User')
+& ".\butler-windows-amd64\butler.exe" status
+```
+
+Butler upload is disabled by default and always requires explicit confirmation
+in the current session.
+
+### 5. Add the Project to OpenCode
 
 1. Open the **OpenCode** application.
 2. On the start page, **Add Project**.
 3. Select the root folder of the clone.
 
-### 5. Open the Session
+### 6. Open the Session
 
 1. Select the newly added gameotron project from your list.
 2. Click on **New Session** to initialize the environment.
 
-### 6. Run GAMEOTRON
+### 7. Run GAMEOTRON
 
 1. Inside the session, choose any capable AI model (no particular provider is required).
 2. In the chat/input prompt, type the following command to activate the orchestrator
@@ -265,7 +339,19 @@ Follow **[docs/setup-github.md](docs/setup-github.md)** — set `GITHUB_PAT` and
    use @gameotron-github
    ```
 
-   for more information see section **Usage**
+   for more information see section **Usage**. Runs write to
+   `gameotron_output/<YYYYMMDD_HHMMSS>/` with a matching log file.
+
+### 8. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Phase 0 reports `GITHUB_PAT` / `GITHUB_OWNER` missing | Set the user environment variables (step 3) and restart OpenCode |
+| 401 / 403 on repositories or projects | Token expired or scope missing → recreate the classic PAT with `repo` + `project` |
+| `ghx` prints `local mode — skipped (no GitHub call)` | The run folder contains `mode.txt` = `local` (local-mode guard). Use `gameotron-github` (without that marker) for GitHub runs |
+| Puppeteer cannot launch a browser | Install Puppeteer/Chromium as in step 4, or point Puppeteer at an existing Chrome/Edge via `executablePath` |
+| `butler: command not found` | Extract Butler into the workspace root or set `BUTLER_PATH`; on Windows run `Unblock-File .\butler-windows-amd64\butler.exe` |
+| Butler 401 / auth error | Regenerate the itch.io API key, update `BUTLER_API_KEY`, restart OpenCode |
 
 ---
 
@@ -360,21 +446,25 @@ Every game implements at least 6 screens:
 
 ## Output
 
-GAMEOTRON produces:
+GAMEOTRON produces (all inside `gameotron_output/<RUN_ID>/`; GitHub mode also
+pushes the artifacts to the run repository and project board at checkpoints):
 
 * `theme.txt` — discovered or overridden theme
 * Game concepts (`concepts.txt`)
 * Expert review (`concepts_with_review.txt`)
 * `selected_concept.txt` — weighted evaluation result
-* Game Design Documents (`gdd.md`)
-* Visual direction documents
-* Audio direction documents
+* Game Design Document (`gdd.md`)
+* Visual direction (`visual_direction.txt`)
+* Audio direction (`audio_direction.txt`)
+* Game description (`description.txt`, scaffold in Phase 4, verified at deployment)
 * Playable browser game (`index.html`)
-* Review reports (`buglist_HHmmss.txt`)
-* Testing reports (`test_report_HHmmss.txt`, `runtime_errors_HHmmss.txt`)
-* Juice reports (`juice_report.txt`)
-* Deployment assets
-* Process logs (timestamped)
+* Static review reports (`buglist_HHmmss.txt`, `review_cases.txt`, `review_probe_summary.json`)
+* Test plan and runtime reports (`testcases.txt`, `test_report_HHmmss.txt`, `runtime_errors_HHmmss.txt`, `harness_summary_<label>.txt`, `test_failures.json`)
+* Failure screenshots (`screenshot_<HHmmss>_<n>.png`, one per FAIL case)
+* Juice reports (`juice_gaps.txt`, `juice_gaps.json`, `juice_report.txt`)
+* Deployment assets (`build/index.html`, `tags.txt`, `butler-log.txt`)
+* Run cost report (`costs.txt`)
+* Process log (`YYYYMMDD_HHMMSS.log`; local mode additionally `mode.txt`)
 
 ---
 
@@ -394,4 +484,7 @@ This project is licensed under the PolyForm Noncommercial License 1.0.0 — see 
 
 ## Lessons learned
 
-Incidents from real runs are recorded in [docs/lessons-learned.md](docs/lessons-learned.md) — currently the one-off run-folder data loss of run `20261205_060731`, which was fully recovered from the GitHub mirror, together with suggestions for a future safeguard.
+Incidents from real runs are recorded here directly: in run `20261205_060731` a
+one-off, never-reproduced anomaly made several run-folder files temporarily
+vanish mid-run; everything was recovered byte-identical from the GitHub mirror
+— one reason GitHub mode commits artifacts at every checkpoint.

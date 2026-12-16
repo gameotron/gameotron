@@ -24,8 +24,8 @@ node .opencode/lib/github-api/ghx.mjs <command> [sub] --run gameotron_output/<RU
 | `board status --run <dir> --set "<title>=<Status>"` | One board status transition; `--set` is repeatable. |
 | `board begin --run <dir> --title "<title>"` | Ensure a draft issue exists, then set its Status to `In Progress` (start of a tracked task). |
 | `board finish --run <dir> --title "<title>"` | Set the same issue's Status to `Done` (end of a tracked task). |
-| `tests issues --run <dir>` | One real issue per testcase (`testcases.txt` + `review_cases.txt`), issue type `Test`, added to the board. Idempotent by title. |
-| `tests failures --run <dir>` | Parse the `FAIL` lines of the latest `test_report_*.txt` and write `test_failures.json`. |
+| `tests issues --run <dir>` | One real issue per testcase (`testcases.txt` + `review_cases.txt`), issue type `Test` (fallback `Task` + prefix `Test - ` + label `test`), added to the board. Idempotent by title. |
+| `tests failures --run <dir>` | Offline (also allowed in local mode): parse the `FAIL` lines of the latest `test_report_*.txt` and write `test_failures.json`; no GitHub call. |
 | `tests status --run <dir> --id <n> --status "<Status>"` | Board Status of one testcase issue (`n` or `review:<id>`). |
 | `tests status --run <dir> --set "<id>=<Status>" [--set ...]` | Batched per-testcase statuses in one process/queue. |
 | `tests status --run <dir> --all --status "<Status>"` | Every planned testcase issue at once (e.g. `In Progress`). |
@@ -74,8 +74,8 @@ Relative `source` paths resolve against the queue file's directory.
 | `readme.sync` | `repo`, `source`, `message?`, `markers?` | Replace the block between the GAMEOTRON markers, keep the rest. |
 | `project.ensure` | `title` | Create/reuse the Projects v2 board. |
 | `project.field.ensure` | `project`, `name`, `dataType`, `options?` | Create/reuse a field (NUMBER, TEXT, DATE, SINGLE_SELECT). |
-| `issue.ensure` | `repo`, `title`, `body`, `labels?`, `labelColors?`, `addToProject?`, `issueType?` | Reuse by exact title, else create; optionally assign an owner-level issue type and add to board (duplicate-guarded). |
-| `issue.status` | `project`, `title`, `status`, `field?` | Set a single-select status by name. |
+| `issue.ensure` | `repo`, `title`, `body`, `labels?`, `labelColors?`, `labelDescriptions?`, `addToProject?`, `issueType?`, `issueTypeFallback?`, `titleFallbackPrefix?`, `altTitles?`, `updateBody?` | Reuse by exact title (or `altTitles`), else create; optionally assign an owner-level issue type (falling back to `issueTypeFallback` with `titleFallbackPrefix`), rewrite the body of a reused issue (`updateBody`), and add to board (duplicate-guarded). |
+| `issue.status` | `project`, `title`, `status`, `field?`, `altTitles?` | Set a single-select status by name (item resolved by `title` or `altTitles`). |
 | `draft.ensure` | `project`, `title`, `titlePrefix?`, `body` | Reuse by title/prefix, else create a draft issue. |
 | `draft.convert` | `project`, `repo`, `title?`, `titlePrefix?` | Convert a draft item to a real issue. |
 | `item.archive` | `project`, `titlePrefix`, `keep?`, `keepPrefixes?` | Archive matching items that are not kept. |
@@ -117,17 +117,22 @@ prefix `Test - ` and the `test` label. Board status tracking is unchanged, and
 
 ## Failed tests → `Bug` issues
 
-Checkpoint C (and `tests failures`) parses the `FAIL` lines of the latest
-`test_report_*.txt` (`<n>. <steps> — FAIL — <observed>`):
+Checkpoint C parses the `FAIL` lines of the latest `test_report_*.txt`
+(`<n>. <steps> — FAIL — <observed>`) and opens:
 
 - one real issue per failed testcase, type `Bug`, label `bug`
 - title `Bug: Test <n>: <steps>` (idempotent by title), added to the run board
 - body carries the steps, `EXPECT:` from `testcases.txt`, the observed result,
   the failure screenshot (`Screenshot: screenshot_<HHmmss>_<n>.png` when the
   harness wrote one) and the source footer
-- `test_failures.json` (`{ runId, report, failures[] }`) is written for
-  `bugfix_agent`; each entry has `key`, `issueTitle`, `steps`, `expected`,
-  `observed`, `reportFile`, `screenshot` (or `null`), `line`
+- if the test fails again in a later cycle, the existing `Bug` issue is reused
+  and its status is reset to `Todo` until the fix starts
+
+The same parser is available offline via `ghx tests failures` (allowed in local
+mode): it only writes `test_failures.json` and makes no GitHub call.
+`test_failures.json` (`{ runId, report, failures[] }`) is written for
+`bugfix_agent`; each entry has `key`, `issueTitle`, `steps`, `expected`,
+`observed`, `reportFile`, `screenshot` (or `null`), `line`.
 
 Failure screenshots: the harness captures `screenshot_<HHmmss>_<n>.png` for
 every `FAIL` case (timestamp = report timestamp, `<n>` = stable testcase ID).
@@ -137,14 +142,17 @@ in the repo next to the report it belongs to.
 The testcase issue itself follows the verdict mapping (`FAIL → Todo`), so the
 failed case stays visible for the re-test while its `Bug` issue tracks the fix.
 `bugfix_agent` sets that issue `In Progress` when work starts, commits the fixed
-`index.html` (`ghx commit index.html --message "Fix <issue title>"`) and sets it
-`Done` immediately afterwards — one bug at a time, never batch-set.
+`index.html` (`ghx commit index.html --message "Fix <issue title> (run <RUN_ID>)"`)
+and sets it `Done` immediately afterwards — one bug at a time, never batch-set.
 
 ## Files written
 
 - `<runDir>/publish_summary_<label>.json` — counts, durations, per-op errors.
-- `<runDir>/projects_publish_report.txt` (concepts) and
-  `<runDir>/artifacts_publish_report.txt` (checkpoints) — human reports.
+- `<runDir>/projects_publish_report.txt` (concepts),
+  `<runDir>/artifacts_publish_report.txt` (checkpoints) and
+  `<runDir>/test_issues_report.txt` (`tests issues`) — human reports.
+- `<runDir>/test_failures.json` — failed-test list for `bugfix_agent`
+  (checkpoint C / `tests failures`).
 - `<runDir>/github_setup_report.txt` (preflight).
 - `<runDir>/costs_baseline.json` (preflight, once) and `<runDir>/costs.txt`
   (wrap-up).
@@ -176,7 +184,7 @@ The command needs the `sqlite3` CLI in `PATH`; it never calls GitHub.
 ```
 npm install          # once
 npm run build        # tsc -> dist
-npm test             # node --test test/phase.test.mjs test/costs.test.mjs
+npm test             # node --test test/phase.test.mjs test/costs.test.mjs test/binary.test.mjs
 ```
 
 `dist/` is committed: the CLI imports the compiled JS directly, no build step at
