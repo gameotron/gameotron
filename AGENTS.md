@@ -10,6 +10,7 @@ OpenCode agent workspace for Gameotron game jam. No source code — only agent `
 .opencode/agents/
 ├── gameotron.md            ← Orchestrator, LOCAL mode (primary): NO GitHub, everything stays in gameotron_output/<RUN_ID>/
 ├── gameotron-github.md     ← Orchestrator, GITHUB mode (primary): repo, board, issues, commits, checkpoints
+├── gameotron-jira.md       ← PLANNED placeholder (primary): only reports "not implemented" and points to konzept_gameotron-jira.txt
 ├── github_setup_agent.md   ← Preflight: env vars GITHUB_PAT/GITHUB_OWNER + API reachability (gates the pipeline; GitHub mode only)
 ├── theme_agent.md          ← Theme discovery (gameotron.whiterabbitfactory.com)
 ├── ideation_agent.md       ← Concept generation

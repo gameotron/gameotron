@@ -1,0 +1,516 @@
+KONZEPT & UMSETZUNGSPLAN: gameotron-jira
+========================================
+
+Jira Cloud als Publishing- und Tracking-Ziel statt GitHub
+Stand: 2026-12-16
+Status: Konzept / Plan (keine Umsetzung)
+Bezug: aktuelle Architektur von gameotron-github-API (Commit a5933f6)
+
+
+----------------------------------------------------------------------
+TEIL A - KONZEPT
+----------------------------------------------------------------------
+
+1. Ziel und Leitidee
+--------------------
+
+gameotron-jira ist ein dritter Betriebsmodus der GAMEOTRON-Pipeline:
+Die Spielentwicklung (Phasen 1-5.5: Theme, Idee, GDD, Audio/Visual,
+Code, Review, Tests, Bugfix, Juice) bleibt unverändert. Nur die
+Publishing- und Tracking-Schicht schreibt statt zu GitHub zu Jira Cloud.
+
+Drei Modi, gewählt über den Entry-Agenten:
+
+  Entry-Agent        Modus          Ziel
+  -----------------  -------------  --------------------------------------
+  gameotron          MODE: local    kein Tracker, alles lokal im Run-Ordner
+  gameotron-github   MODE: github   GitHub (Repo, Board, Issues, Commits)
+  gameotron-jira     MODE: jira     Jira Cloud (Projekt, Epic, Issues,
+                                    Status-Workflow, Attachments)
+
+Kernentscheidungen:
+
+  * Kein MCP-Server, kein OpenCode-Plugin, kein direkter Jira-Aufruf aus
+    Agenten. Alle Jira-Zugriffe laufen über eine deterministische CLI
+    jhx.mjs (analog zu ghx.mjs im GitHub-Modus).
+  * Die gemeinsame Pipeline-Spec (.opencode/specs/gameotron-pipeline.md)
+    bleibt die einzige Wahrheit für Phase 0-7 und bekommt [jira]-Schritte
+    parallel zu [github]/[local].
+  * Tracker-übergreifende Dateiformate (testcases.txt, review_cases.txt,
+    buglist_*.txt, test_report_*.txt, test_failures.json) bleiben
+    identisch; die Parser werden wiederverwendet.
+  * Lokaler Modus und GitHub-Modus bleiben unverändert funktionsfähig.
+  * Jira ist kein Git-Ersatz: "Commits" werden zu versionierten
+    Attachment-Snapshots + Kommentaren + Statusübergängen. Das wird im
+    Konzept explizit als bewusster Verlust von Diff/Historie benannt.
+
+Abgrenzung zum vorhandenen Ordner gameotron-Jira-API:
+Dieser Ordner ist ein älterer Prototyp auf dem Branch
+"gameotron-with-github-mcp" (Plugin mit 13 jira_* Tools, MCP-Ära-Agenten,
+vor ghx-CLI, Dual-Mode, Test-/Bug-Issues und Screenshots). Er dient nur
+als Referenz (u. a. ENV-Namen, Jira-REST-Fallstricke) und sollte nicht
+weitergebaut werden. Umsetzungsbasis ist der aktuelle Stand von
+gameotron-github-API.
+
+
+2. Mapping: GitHub -> Jira Cloud
+--------------------------------
+
+  GitHub-Konzept                     Jira-Cloud-Äquivalent
+  ---------------------------------  ---------------------------------------------
+  Repo gameotron-<RUN_ID>-<slug>     Ein bestehendes Jira-Projekt
+                                     (JIRA_PROJECT_KEY) für alle Runs;
+                                     Trennung über Run-Label
+                                     "gameotron-run-<RUN_ID>" und Run-Epic
+  Project Board                      Projekt-Board (Scrum/Kanban) mit
+                                     JQL-Filter auf das Run-Label bzw.
+                                     Run-Epic; kein Board-Create per REST
+                                     nötig (optional falls Rechte vorhanden)
+  Run-Epic                           Issue-Typ Epic:
+                                     "Gameotron Run <RUN_ID> - <Theme>"
+                                     als Gruppierung und zentraler
+                                     Artefakt-Hub
+  20 Konzept-Draft-Issues            20 Task-Issues (Label "concept",
+                                     Run-Label); Gewinner-Label "selected",
+                                     Verlierer-Label "archived" + Transition
+                                     nach Done (non-blocking)
+  6 Score-Felder (NUMBER/TEXT)       Custom Fields HOOK, TOUCH-FRIENDLINESS,
+                                     THEME INTEGRATION, TOTAL SCORE, RANK,
+                                     EXPERT NOTES; Fallback: Score-Tabelle
+                                     in der Issue-Beschreibung
+  Severity-Review-Bug-Issues         Issue-Typ Bug + Priority-Mapping
+                                     CRITICAL->Highest, HIGH->High,
+                                     MEDIUM->Medium, LOW->Low (Priority
+                                     best-effort) + Severity-Labels
+  Testcase-Issues                    Task mit Titel-Prefix "Test - " (oder
+                                     Typ "Test", falls im Projekt vorhanden)
+                                     + Label "test"
+  Bug-Issue pro FAIL-Test            Issue-Typ Bug, Summary
+                                     "Bug: Test <n>: <steps>", Label "bug",
+                                     Body mit Quellen-Footer
+  Board-Status Todo/In Progress/Done Jira-Workflow-Status To Do/In Progress/
+                                     Done (Transition per Zielname
+                                     aufgelöst, keine IDs hartcodiert)
+  ghx tests failures                 unverändert offline nutzbar (gemeinsamer
+                                     Parser, keine Tracker-Calls)
+  Issue-Body-Footer (Quelle ...)     ADF-Absatz "Quelle: ... - Run: ... "
+  ghx commit (Checkpoints)           Attachments am Run-Epic, versionierte
+                                     Namen (cpA_gdd.md, cpB_index.html, ...)
+  Bugfix: ghx commit index.html      Attachment fix_<BUG-KEY>_index.html +
+  + Status Done                      Kommentar "Fix ... (run ...)" am
+                                     Bug-Issue, direkt danach Transition Done
+  Screenshot im Repo + Link          Attachment screenshot_<HHmmss>_<n>.png
+                                     direkt am Bug-Issue + Name im Body
+  README-Sync aus description.txt    entfällt (Jira hat kein Repo-README);
+                                     description.txt wird final angehängt
+  7 Deployment-Action-Issues         7 Task-Issues mit Label "deployment"
+                                     + Run-Label, Status-Workflow wie bisher
+  deploy push                        finale Artefakte (final_build_index.html,
+                                     description.txt, tags.txt, butler-log.txt)
+                                     als Attachments
+  ghx costs                          unverändert offline; Tracker-Erkennung
+                                     in costs.ts um jhx/jira-api erweitern
+                                     (Label "GitHub share" -> "Tracker share"
+                                     bzw. modusneutral)
+
+Wichtige Jira-Realitäten, die das Design berücksichtigt:
+
+  * Issue-Typ "Test" ist kein Standard-Issue-Typ in Jira Cloud. Er wird
+    per createmeta erkannt und genutzt, wenn vorhanden; sonst Fallback
+    Task + Prefix "Test - " + Label "test" (wie GitHub-Fallback).
+  * Custom Fields anzulegen braucht Jira-Admin-Rechte. Fehlen sie oder
+    schlagen Feld-Writes fehl, wird der Score als Tabelle in die
+    Beschreibung geschrieben (Fallback, kein Pipeline-Abbruch).
+  * Workflow-Namen variieren (To Do / Open / Backlog, Done / Closed /
+    Resolved). jhx liest /issue/{key}/transitions und wählt die
+    Transition passend zum Zielstatus (Alias-Tabelle, optional per ENV
+    überschreibbar); fehlt eine Transition: Warnung, weiter.
+  * Jira REST API v3 erwartet ADF (Atlassian Document Format) für
+    Beschreibungen und Kommentare. Ein kleiner deterministischer
+    Markdown->ADF-Konverter kapselt das.
+  * Suche: neuer Endpoint GET /rest/api/3/search/jql (Token-Pagination
+    nextPageToken) statt des abgekündigten /rest/api/3/search.
+  * Anhänge: POST /rest/api/3/issue/{key}/attachments (multipart,
+    Header X-Atlassian-Token: no-check). Site-Limit beachten; zu große
+    Dateien werden mit Warnung übersprungen (Pipeline läuft weiter).
+  * Labels dürfen keine Leerzeichen enthalten -> durchgehend
+    kleingeschriebene Bindestrich-Labels
+    (gameotron-run-<RUN_ID>, severity-high, test, bug, juice, deployment,
+    concept, selected, archived).
+
+
+3. Architektur
+--------------
+
+3.1 Neue/geänderte Dateien (Zielbild)
+
+  .opencode/agents/gameotron-jira.md
+      Dünner Entry-Agent (mode: primary), MODE: jira. Verweist auf die
+      gemeinsame Pipeline-Spec, startet mit jhx preflight, schreibt
+      mode.txt = "jira", startet Subagenten mit "MODE: jira".
+  .opencode/agents/jira_setup_agent.md
+      Inline-Spec für Phase 0 (ENV-Check, Live-Probes, Report
+      jira_setup_report.txt), analog zu github_setup_agent.md.
+  .opencode/specs/gameotron-pipeline.md
+      Erweitert um [jira]-Schritte und Tracker-Mapping-Tabelle; [both]
+      und [local] bleiben; GitHub-Schritte bleiben unverändert.
+  .opencode/agents/{puppeteer,review,bugfix}_agent.md
+      Mode-Zeile erweitern: Tracker-Schritte gelten in MODE: github (ghx)
+      und MODE: jira (jhx); in MODE: local überspringen. Bugfix-Spec:
+      GitHub = commit index.html + Done, Jira = Snapshot-Attachment +
+      Kommentar + Done.
+  .opencode/agents/{projects,artifacts,juice,deployment}_agent.md
+      Jira-Varianten der Schritte ergänzen (gleiche Semantik, jhx).
+  .opencode/lib/jira-api/
+      package.json, tsconfig.json, src/, test/, dist/ (committed)
+      jhx.mjs als CLI-Einstieg.
+  .opencode/lib/jira-api/README.md
+      CLI-/Op-Referenz, Jira-Mapping, Local-/Cross-Mode-Guard.
+  .opencode/lib/github-api/ghx.mjs
+      Guard erweitern: mode.txt != github (local/jira) -> skip.
+  README.md, AGENTS.md
+      Jira-Modus, Setup inline (ENV, PAT, Projekt, Felder), Modus-Tabelle.
+
+
+3.2 CLI jhx.mjs (Arbeitsname, analog ghx.mjs)
+
+  node .opencode/lib/jira-api/jhx.mjs <command> [sub] --run <runDir> [flags]
+
+  Command                          Zweck
+  -------------------------------  ------------------------------------------
+  preflight --run <dir>            Phase-0-Gate: ENV, /myself, Projekt,
+                                   Issue-Typen, Felder; Report; Exit 1 bei
+                                   Fehler; Dry-Run ohne Netzwerk
+  publish concepts --run <dir>     Run-Epic, 20 Konzept-Issues, Scores,
+                                   Input-Artefakte, Gewinner markieren,
+                                   Verlierer archivieren
+  publish checkpoint A|B|C|D|E     Artefakt-Attachments + Design-Issues +
+                                   Bug-Issues + Bug-Issues pro FAIL-Test
+  juice plan --run <dir>           Juice-Gap-Issues + juice_gaps.txt
+  deploy issues --run <dir>        7 Deployment-Action-Issues
+  deploy push --run <dir>          finale Artefakte anhängen
+  snapshot <file...> --run <dir>   Attachment-Snapshot + Kommentar
+    [--issue <key>] [--message]    ("commit"-Ersatz; ohne --issue an
+                                   Run-Epic)
+  board status --run <dir>         Statusübergang (Transition) per Titel
+    --set "<titel>=<Status>"
+  board begin|finish --run <dir>   Issue sicherstellen + In Progress/Done
+  tests issues --run <dir>         Testcase-/Review-Issues idempotent
+  tests failures --run <dir>       offline: test_failures.json (gemeinsamer
+                                   Parser, kein Jira-Call)
+  tests status --run <dir>         Status für Testcase-Issues (--id/--set/--all)
+  costs --run <dir>                offline, gemeinsamer Kostencode
+  run --queue <queue.json>         deklarative Op-Queue (Escape Hatch)
+
+  Flags: --dry-run (Queue ausgeben, kein Netzwerk), --strict (Exit 1 bei
+  erstem Fehler), --summary <path>, --label <name>.
+  Exit-Codes: 0 = ausgeführt (einzelne Fehler geloggt, Publishing additiv),
+  1 = strict/Preflight-Fehler, 2 = Eingabe-/Konfigurationsfehler.
+
+  Wichtig: --dry-run baut nur die Queue und darf weder ENV noch Netzwerk
+  anfassen. Jede Ausführung schreibt publish_summary_<label>.json mit
+  Zählern und Fehlern.
+
+
+3.3 Op-Queue / deterministische Engine
+
+  Gleiches Modell wie der GitHub-Publisher: Agenten schreiben nur lokale
+  Dateien; jhx übersetzt einen Phasen-Schritt in eine Op-Liste, führt sie
+  idempotent aus und gibt eine kompakte Zusammenfassung aus.
+
+  Ops (Vorschlag):
+    run.ensure            Epic pro Run suchen/erstellen (Label + Summary)
+    issue.ensure          Issue per Summary + Run-Label suchen, sonst
+                          erstellen (parent = Run-Epic, Typ, Labels,
+                          Priority, ADF-Beschreibung, updateBody?)
+    issue.transition      Zielstatus per Alias auflösen und Transition
+                          wählen; nur wenn Status != Ziel
+    issue.comment         Kommentar in ADF (z. B. Fix "..." )
+    issue.field.set       Custom Field setzen; bei 403/fehlendem Feld
+                          Warnung + Fallback-Hinweis
+    attachment.upload     Datei aus dem Run-Ordner anhängen; Namens- und
+                          Idempotenzregeln beachten
+    issue.link?           optional: Bug <-> Testcase verknüpfen
+
+  Idempotenz:
+    * Lokale State-Datei jira_state.json im Run-Ordner speichert
+      runEpicKey, logische Issue-Schlüssel -> Jira-Key und
+      Attachment-Checksummen (SHA-256) pro Issue/Name.
+    * Fallback ohne State: JQL-Suche exakt (Projekt + Run-Label +
+      Summary), vorhandene Issues werden wiederverwendet.
+    * Attachment-Upload nur, wenn (Name, SHA-256) noch nicht im State
+      steht; Übergänge nur bei Statusänderung.
+    * Crash/Retry: erneuter jhx-Aufruf dupliziert nichts.
+
+  HTTP-Schicht:
+    * natives fetch (Node 18+/20 LTS), Basic Auth E-Mail:API-Token,
+      Timeout (z. B. 30 s), Retry bei 429/5xx mit Backoff und Retry-After
+      (max. 3 Versuche), kein Retry bei 400/401/403/404.
+    * Kein Token in Logs, Reports, Summaries oder Fehlermeldungen
+      (Presence-Check meldet nur "gesetzt"/"fehlt").
+    * Endpoint-Konstanten zentral, ADF-Builder separat testbar.
+
+
+3.4 Modi und Guards (Schutz vor Fehlschreibungen)
+
+  * gameotron (local): mode.txt = "local"
+  * gameotron-jira:     mode.txt = "jira" (in Phase 0 geschrieben)
+  * gameotron-github:   optional mode.txt = "github"; Alt-Runs ohne
+                        mode.txt bleiben GitHub-kompatibel
+
+  Guards:
+    * ghx (GitHub-CLI) läuft nur, wenn mode.txt fehlt oder "github" ist;
+      bei "local" oder "jira": Exit 0 + "skipped (no GitHub call)".
+    * jhx läuft nur, wenn mode.txt = "jira" ist; sonst Exit 0 +
+      "not jira mode - skipped (no Jira call)" (vor jedem ENV-Zugriff).
+    * Offline-Helfer (tests failures, costs) bleiben in jedem Modus
+      erlaubt und machen keine Tracker-Calls.
+
+  Damit kann ein versehentlicher falscher Tracker-Aufruf weder GitHub
+  noch Jira kontaktieren.
+
+
+3.5 Artefakte = Attachments (Ersatz für Commits)
+
+  Grundregel:
+    * Run-Epic = zentraler Artefakt-Hub pro Run.
+    * Checkpoint-Snapshots werden versioniert benannt, damit gleiche
+      Dateinamen (index.html) unterscheidbar bleiben und keine
+      Alt-Dateien gelöscht werden müssen:
+        cpA_gdd.md, cpA_audio_direction.txt, cpA_visual_direction.txt
+        cpB_index.html
+        cpC_testcases.txt, cpC_test_report_<HHmmss>.txt,
+        cpC_runtime_errors_<HHmmss>.txt, cpC_buglist_<HHmmss>.txt
+        cpD_index.html, cpD_buglist_<HHmmss>.txt
+        cpE_index.html, cpE_juice_report.txt, cpE_juice_gaps.txt
+        final_build_index.html, description.txt, tags.txt, butler-log.txt
+    * Evidenz am Issue: Failure-Screenshots (screenshot_<HHmmss>_<n>.png)
+      werden direkt an das Bug-Issue angehängt (Body nennt den Dateinamen).
+      Zusätzlich keine doppelte Ablage im Epic nötig.
+    * Bugfix-Snapshot: pro Fix wird index.html als
+      fix_<BUG-KEY>_index.html an das Bug-Issue angehängt, dazu ein
+      Kommentar "Fix <Issue-Titel> (run <RUN_ID>)". Direkt danach
+      Transition auf Done - beides in derselben Agentenantwort,
+      Attachment vor Done (Ersatz für "commit vor Done").
+    * Attachment-Fehler (zu groß, 413, Netzwerk) sind non-blocking:
+      Warnung im Report/Log, Fix/Status läuft weiter (wie beim
+      GitHub-Commit-Fehler). Der State merkt sich fehlgeschlagene
+      Uploads für einen erneuten Versuch.
+    * Score-Felder: Projekte ohne Admin-Rechte oder ohne Custom Fields
+      schreiben die Score-Tabelle in die Beschreibung des Konzept-Issues
+      (Felder werden versucht, Fehler toleriert).
+
+  Konsequenz: Es gibt keine Git-Diffs, kein Blame und keinen
+  Branch-Verlauf in Jira. Die Kommentar-/Snapshot-Kette bleibt auditierbar
+  (welcher Fix welcher Stand), ersetzt aber kein Repository. Ein optionales
+  lokales Git-Backup der Run-Dateien ist ausdrücklich Nicht-Ziel dieses
+  Konzepts (mögliche spätere Erweiterung).
+
+
+4. Phasen-Ablauf in MODE: jira
+------------------------------
+
+  Phase 0  jira_setup_agent (inline):
+           ENV-Check (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN,
+           JIRA_PROJECT_KEY), Live-Probes /myself + Projekt + Issue-Typen,
+           Report jira_setup_report.txt, mode.txt = "jira", Kosten-Baseline
+           (wie ghx preflight). Kein Issue wird in Phase 0 angelegt.
+           Fehler -> Pipeline stoppt mit Fix-Hinweisen.
+  Phase 1  Theme unverändert (lokal).
+  Phase 2  jhx publish concepts: Run-Epic, 20 Konzept-Issues, Scores,
+           concepts.txt/concepts_with_review.txt/selected_concept.txt als
+           Attachments, Gewinner markiert, Verlierer archiviert.
+  Phase 3  GDD: jhx board begin/finish "GDD: <Titel>", gdd.md an das
+           GDD-Issue/Run-Epic.
+  Phase 4  Audio/Visual analog; description.txt-Scaffold lokal; Checkpoint A
+           hängt Design-Dateien an.
+  Phase 5  code_agent -> Checkpoint B (cpB_index.html) -> review_agent +
+           puppeteer_agent parallel:
+             * Testcase-Issues via jhx tests issues; vor/nach dem Lauf
+               In Progress -> Done/Todo; Review-Cases analog.
+             * FAIL-Zeilen -> Checkpoint C legt Bug-Issues an, hängt
+               Screenshots an Bug-Issues, Reports/Testplan an Epic,
+               schreibt test_failures.json und setzt erneut fehlgeschlagene
+               Bug-Issues auf To Do.
+             * bugfix_agent: pro Issue In Progress -> Fix -> Snapshot +
+               Kommentar -> Done; nie vorab gesetzte Status.
+           Checkpoint D (cpD_index.html + Buglists), dann Juice:
+           jhx juice plan, Checkpoint E (cpE_index.html + Juice-Reports).
+  Phase 6  jhx deploy issues + board status pro Aktion; jhx deploy push
+           hängt finale Artefakte an; Butler nur nach Bestätigung
+           (wie bisher, Default aus).
+  Phase 7  ghx costs (offline, gemeinsamer Kostencode); Tracker-Anteil
+           zählt Jira-Nutzung mit.
+
+
+5. Jira-Konfiguration und Sicherheit
+------------------------------------
+
+ENV-Variablen (nur Umgebung, nie im Repo/Log):
+  JIRA_BASE_URL      https://<site>.atlassian.net (ohne Slash am Ende)
+  JIRA_EMAIL         Atlassian-Account-E-Mail (Basic Auth)
+  JIRA_API_TOKEN     API-Token (Secret, Presence-Check)
+  JIRA_PROJECT_KEY   Zielprojekt, z. B. GAME (muss existieren)
+  Optional:
+    JIRA_MAX_ATTACHMENT_BYTES   Limit (Default z. B. 10 MB, 413 wird
+                                zusätzlich abgefangen)
+    JIRA_STATUS_ALIASES         JSON-Override für Status-Aliase
+    JIRA_FIELD_NAMES            JSON-Override für Score-Feldnamen
+    JIRA_TEST_ISSUE_TYPE        erzwungener Test-Issue-Typ
+
+Sicherheitsregeln:
+  * Token nur in der Umgebung; niemals in Chat, Reports, Issues, Logs.
+  * PowerShell-Falle beachten: '$env:JIRA_API_TOKEN' single-quoted für
+    literale Ausgabe; doppelte Quotes expandieren das Secret.
+  * Kein Token in JQL/URLs; Basic-Auth-Header nur im HTTP-Client.
+  * Fehlerobjekte des Jira-Clients werden gescrubbt (keine Header).
+  * Preflight/Report zeigt nur Variablennamen + OK/FAILED + HTTP-Status.
+
+
+6. Nicht-Ziele / offene Entscheidungen
+--------------------------------------
+
+Nicht-Ziele:
+  * Kein Jira-Projekt-/Board-/Workflow-Anlegen per REST (admin- und
+    planabhängig); Projekt muss vorhanden sein, Board kann bestehen.
+  * Keine Git-Historie/Diffs in Jira (nur Snapshots/Kommentare).
+  * Keine Migration bestehender GitHub-Runs nach Jira.
+  * Keine Änderung an Spielerzeugung, Testverfahren, Review-Regeln oder
+    lokalem Output.
+  * Keine Wiederverwendung des alten Plugin-Prototyps gameotron-Jira-API
+    als Codebasis.
+
+Empfohlene Festlegungen (bitte bestätigen):
+  1. Umsetzung als dritter Primär-Agent gameotron-jira im selben Repo
+     gameotron-github-API (gemeinsame Pipeline-Spec) - empfohlen.
+     Alternative: eigener Branch/Clone, dann entfällt die dritte
+     Mode-Tabelle im selben Repo.
+  2. Ein Jira-Projekt (JIRA_PROJECT_KEY) für alle Runs + Run-Label +
+     Run-Epic - empfohlen. Alternative: ein Projekt pro Run (Admin-/
+     Aufräumaufwand).
+  3. "Commit" wird durch Attachment-Snapshot + Kommentar + State ersetzt
+     (inkl. pro-Fix-Snapshot am Bug-Issue) - empfohlen.
+  4. 20 Konzept-Issues als echte Task-Issues, Verlierer mit Label
+     "archived" + Done - empfohlen. Alternative: nur 3 Dateien als
+     Attachments, keine 20 Issues (weniger Rauschen, kein Konzept-Tracking).
+  5. Issue-Typ-Fallbacks (Task/Story, Test optional) und Score-Tabellen-
+     Fallback werden automatisch genutzt - empfohlen.
+
+
+----------------------------------------------------------------------
+TEIL B - UMSETZUNGSPLAN
+----------------------------------------------------------------------
+
+M0 - Vorbereitung und Entscheidungen (ca. 0,5 Tag)
+  * Offene Festlegungen aus Teil A Abschnitt 6 bestätigen.
+  * Ziel-Jira-Site/Projekt für den Smoke-Test festlegen; Test-API-Token
+    mit Admin- oder Projekt-Rechten bereitstellen (nur lokal in ENV).
+  * Klären, ob alter Ordner gameotron-Jira-API archiviert/ignoriert wird.
+  Abnahme: Entscheidungen dokumentiert, Testzugang funktioniert.
+
+M1 - Jira-API-Basis + CLI-Gerüst (ca. 1-2 Tage)
+  * Neues Paket .opencode/lib/jira-api (TypeScript, tsc -> dist). 
+  * src/client.ts: fetch, Basic Auth, Timeout, Retry/Backoff,
+    Fehler-Normalisierung, Token-Scrubbing.
+  * src/auth.ts: ENV-Checks + verifyPreflight (myself, project, issue
+    types, fields) ohne Schreiboperationen.
+  * src/adf.ts: Markdown/Text -> ADF (Absatz, Überschrift, Liste, Code,
+    Link) + Tests.
+  * jhx.mjs: Argumentparser, help, preflight, dry-run-Gerüst,
+    Summary-Ausgabe, Exit-Codes, Mode-Guard (mode.txt = jira).
+  * .opencode/lib/jira-api/README.md-Grundgerüst.
+  Abnahme: jhx preflight läuft gegen Test-Site (read-only), --dry-run
+  macht 0 Netzwerkaufrufe, Unit-Tests für ADF/ENV/Fehler.
+
+M2 - Queue-Engine, Ops, Idempotenz (ca. 2 Tage)
+  * src/ops.ts: issue.ensure, run.ensure, issue.transition,
+    issue.comment, issue.field.set, attachment.upload, optional
+    issue.link; Status-Alias-Auflösung über /transitions.
+  * src/state.ts: jira_state.json (Run-Epic, Issue-Keys, Attachment-
+    SHA-256), JQL-Fallback-Suche via /search/jql mit nextPageToken.
+  * src/phase.ts: jira-spezifische Queue-Builder; Wiederverwendung der
+    vorhandenen Parser (testcases/review_cases/buglist/test_report/
+    test_failures) aus github-api bzw. späterem gemeinsamen Modul.
+  * Fehlerpolitik: nicht-kritische Ops (Felder, Priority, Attachments,
+    Transition bei fehlendem Status) warnen und weiterlaufen; kritische
+    Eingabefehler Exit 2.
+  * Tests mit gemocktem fetch (node:test): Idempotenz (2x Lauf -> keine
+    Duplikate), ADF, Score-Fallback, Attachment-Namensregeln, Retry.
+  Abnahme: npm test grün; Queue-Dry-Runs für alle 5 Checkpoints und
+  Juice/Deploy erzeugen erwartete Ops.
+
+M3 - Pipeline-Integration (ca. 1-2 Tage)
+  * .opencode/agents/gameotron-jira.md + jira_setup_agent.md.
+  * gameotron-pipeline.md um [jira]-Schritte, Mode-Tabelle und
+    Tracker-Mapping erweitern; [local]/[both] unverändert lassen.
+  * Subagent-Specs (puppeteer, review, bugfix) um Jira-Variante der
+    Mode-Zeile/Status-/Commit-Schritte ergänzen; inline Specs
+    (projects, artifacts, juice, deployment) um jhx-Befehle.
+  * ghx-Guard: mode.txt = jira/local -> skip; jhx-Guard: nur jira.
+  * costs.ts: jhx/jira-api als Tracker-Marker aufnehmen, Label
+    modusneutral machen (optional Github-Share-Text beibehalten).
+  * README.md/AGENTS.md: Jira-Modus, Setup inline (ENV, API-Token,
+    Projekt, optionale Felder), Troubleshooting.
+  Abnahme: Dry-Run der kompletten Pipeline in MODE: jira; bestehende
+  GitHub-Tests (31/31) und Local-Mode-Verhalten unverändert.
+
+M4 - Feature-Parität fachlich umsetzen (ca. 2-3 Tage)
+  * publish concepts: Run-Epic, 20 Issues, Score-Felder + Fallback,
+    Gewinner/Verlierer, 3 Input-Attachments.
+  * Checkpoints A-E, Juice, Deploy: Issues, Status, Attachments mit
+    Namensschema; Checkpoint C inkl. Bug-Issues pro FAIL-Test und
+    Screenshot-Attachments; Re-Fail setzt Bug-Issue auf To Do.
+  * tests issues/status inkl. Fallback Task + "Test - " + Label test;
+    batchfähige Statusaufrufe.
+  * snapshot/board begin/finish für bugfix_agent inkl. Kommentar
+    "Fix <Titel> (run <RUN_ID>)" und Attachment vor Done.
+  * Deployment-Action-Issues + finaler Upload der 4 Artefakte.
+  Abnahme: Durchlauf mit gemocktem Jira (oder Test-Site) erzeugt genau
+  die erwartete Issue-/Attachment-Struktur, inklusive Idempotenz bei
+  zweitem Lauf.
+
+M5 - Live-Verifikation & Härtung (ca. 1-2 Tage)
+  * Smoke-Test auf echter Jira-Cloud-Free-Site mit kleinem Test-Run:
+    - Preflight-Fehlerfälle (Token fehlt/abgelaufen, falscher Key)
+    - 20 Konzepte + Gewinner/Verlierer
+    - Checkpoint A-E, Tests, FAIL -> Bug-Issue + Screenshot-Attachment
+    - Bugfix: In Progress -> Snapshot + Kommentar -> Done
+    - Juice-/Deploy-Issues + finale Attachments
+    - Wiederholungslauf: keine Duplikate, keine doppelten Attachments
+    - 429/5xx, fehlende Transition, fehlendes Custom Field,
+      übergroßes Attachment -> Warnung, Pipeline fortgesetzt
+  * Local-/GitHub-Regression: lokaler Modus + GitHub-Trockenlauf
+    unverändert; Guard-Tests für alle drei Modi.
+  * Security-Check: Reports/Logs/Summaries auf Token-Spuren scannen.
+  * Doku abschließen; dist/ bauen und committen.
+  Abnahme: Smoke-Test-Protokoll + Regressionstests grün; README/AGENTS/
+  jira-api-README aktuell; keine Secrets im Repo/Log.
+
+Testmatrix (Mindestumfang):
+  A. Unit (offline, gemocktes fetch):
+     ADF-Konvertierung, Status-Alias-Auflösung, JQL-Escaping,
+     Idempotenz-State, Attachment-Namensregeln, Retry/Backoff,
+     Mode-Guards, Queue-Builder pro Phase.
+  B. Trockenlauf: kompletter MODE: jira Ablauf ohne Netzwerk.
+  C. Live-Smoke (siehe M5).
+  D. Regression: npm test in github-api + jhx-Tests; local-/github-Modus
+     inkl. mode.txt-Guards.
+
+Risiken und Gegenmaßnahmen:
+  * Jira-Workflows/Projektkonfiguration weicht ab -> dynamische
+    Transition-Auflösung, Alias-Override, Warnung statt Abbruch.
+  * Keine Adminrechte für Custom Fields -> Beschreibungs-Fallback.
+  * Attachment-Limits / multipart-Probleme -> Größencheck vor Upload,
+    413 abfangen, Warnung, State für Retry.
+  * Rate Limits -> Batching in Ops, Retry mit Retry-After.
+  * Jira-API-Änderungen (z. B. search/jql) -> zentrale Endpoint-
+    Konstanten, Live-Smoke im Plan.
+  * Kein Git-Verlauf -> bewusst akzeptiert, Snapshots + Kommentare;
+    optionales lokales Backup als spätere Erweiterung notiert.
+  * Verwechslung der Tracker -> mode.txt-Guards in ghx und jhx.
+  * Alter Prototyp im Ordner gameotron-Jira-API -> nicht als Basis
+    verwenden, klar als Referenz kennzeichnen.
+
+Aufwand grob: ca. 7-11 Personentage (M0-M5), davon der Großteil
+Engine/Tests und Live-Verifikation. Kein Eingriff in die Spiel-/
+Testlogik nötig.

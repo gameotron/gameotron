@@ -374,6 +374,9 @@ Create game with theme: One Way Ticket
   `testcases.txt`, `test_report_*.txt`, `buglist_*.txt`, failure screenshots,
   `build/index.html`, `description.txt`, `tags.txt`, `costs.txt`) stay in
   `gameotron_output/<RUN_ID>/`.
+* **Planned:** `gameotron-jira` (Jira Cloud instead of GitHub) is not implemented
+  yet; the placeholder entry agent only reports that and points to
+  [`konzept_gameotron-jira.txt`](konzept_gameotron-jira.txt) (concept + plan).
 
 * **Theme override** — syntax `"with theme: X"`, `"theme: X"`, or
   `"Create game with theme: X"`: skips theme discovery and passes the theme
